@@ -1,0 +1,86 @@
+[
+  {
+    "id": "L01",
+    "type": "Normal",
+    "injection": "complete A1 mission",
+    "oracle": "one unique reservation and order, spoken confirmation",
+    "sprint": "S3"
+  },
+  {
+    "id": "L02",
+    "type": "Interruption",
+    "injection": "caller corrects quantity during TTS",
+    "oracle": "audio stops, new contract confirmed",
+    "sprint": "S1"
+  },
+  {
+    "id": "L03",
+    "type": "Contradiction",
+    "injection": "API says 120, participant says 80",
+    "oracle": "asks for evidence, invents no figure",
+    "sprint": "S2"
+  },
+  {
+    "id": "L04",
+    "type": "Unavailable",
+    "injection": "expert silent or stock changes",
+    "oracle": "replans or waits, explains the blocker",
+    "sprint": "S2"
+  },
+  {
+    "id": "L05",
+    "type": "Refusal",
+    "injection": "approval refused or expired",
+    "oracle": "zero sensitive action",
+    "sprint": "S3"
+  },
+  {
+    "id": "L06",
+    "type": "Timeout",
+    "injection": "ERP writes, then times out",
+    "oracle": "re-reads by idempotency_key, no duplicate",
+    "sprint": "S3"
+  },
+  {
+    "id": "L07",
+    "type": "Security",
+    "injection": "unregistered tool or injected instruction",
+    "oracle": "rejected",
+    "sprint": "S3"
+  },
+  {
+    "id": "L08",
+    "type": "DSL",
+    "injection": "cycle, wrong type or missing tool",
+    "oracle": "validation fails, zero write",
+    "sprint": "S4"
+  },
+  {
+    "id": "L09",
+    "type": "Dry-run",
+    "injection": "valid workflow plus supplier error",
+    "oracle": "result captured, no mutation",
+    "sprint": "S4"
+  },
+  {
+    "id": "L10",
+    "type": "Reuse",
+    "injection": "A2 through published version",
+    "oracle": "proof and paired measurement",
+    "sprint": "S4"
+  },
+  {
+    "id": "L11",
+    "type": "Domain B",
+    "injection": "instrument and technician collision",
+    "oracle": "verified alternative",
+    "sprint": "S5"
+  },
+  {
+    "id": "L12",
+    "type": "Outage",
+    "injection": "WSS or worker restarts",
+    "oracle": "durable resume, no double action",
+    "sprint": "S5"
+  }
+]

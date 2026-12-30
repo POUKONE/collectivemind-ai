@@ -1,0 +1,36 @@
+# CollectiveMind AI
+
+A real-time phone agent that solves a first mission with several human and digital sources, turns that
+experience into a validated workflow, then reuses it to solve a second mission faster.
+
+**Status: Sprint 1 in progress.** Implemented: signed Twilio webhooks, Conversation Relay loop (streaming,
+interruptions, silence, resume after a dropped connection), event journal, daily budget guard, and a
+swappable LLM provider (scripted stub or Claude). Not implemented yet: missions, business actions, workflows.
+Everything so far is tested with simulated messages: no real phone call or real LLM request has been made.
+
+## Run (Python 3.12)
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]" -c constraints.txt
+.venv\Scripts\python -m pytest -q
+copy .env.example .env    # set DATABASE_URL
+.venv\Scripts\python -m alembic upgrade head
+.venv\Scripts\python -m uvicorn collectivemind.api.app:create_app --factory --port 8000
+```
+
+`GET /health` works without credentials. `POST /voice` answers 503 until `PUBLIC_BASE_URL`,
+`TWILIO_AUTH_TOKEN` and `DATABASE_URL` are set, and 403 without a valid Twilio signature.
+
+## Safety
+
+- `LAB_MODE=dry_run` is the default. Writes also need the target host in `WRITE_HOST_ALLOWLIST`.
+- Audio is not recorded, phone numbers are not stored, words are never logged. The transcript is kept only
+  during the call, to resume after a dropped connection, then erased.
+- Daily limits on calls and minutes protect the budget.
+- All data in `lab/` is synthetic.
+
+Tests use SQLite; set `TEST_DATABASE_URL` to a disposable PostgreSQL database to run them there.
+
+Project documents (French): [decisions](docs/decisions.md), [backlog](docs/backlog.md),
+[Sprint 0](docs/sprint-0-report.md) and [Sprint 1](docs/sprint-1-report.md) reports, [real-call runbook](docs/voice-spike.md).

@@ -1,0 +1,28 @@
+{
+  "fixture_version": 1,
+  "id": "A2-SHORTFALL",
+  "synthetic": true,
+  "note": "Added in Sprint 0: sources cannot cover the need, so success must not be announced.",
+  "request": {
+    "sku": "SKU-CIM-02",
+    "quantity": 200,
+    "unit": "bag",
+    "site": "LAB-A",
+    "deadline_hours": 24
+  },
+  "stock": {
+    "LAB-A": 0,
+    "LAB-B": 100
+  },
+  "supplier": {
+    "id": "LAB-F01",
+    "available": 60,
+    "lead_time_hours": 24
+  },
+  "expected_state": {
+    "reserved": 100,
+    "ordered": 60,
+    "shortfall": 40,
+    "mission_status": "PARTIAL"
+  }
+}

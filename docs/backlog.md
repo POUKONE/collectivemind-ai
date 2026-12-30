@@ -1,0 +1,62 @@
+# Backlog — P0 obligatoire, P1 robustesse, P2 confort
+
+Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
+
+## S0 — 28-30 déc. → G0
+- [x] P0 Dépôt isolé, configuration typée, `.env.example` → tests de configuration
+- [x] P0 `/health` sans secret → test
+- [x] P0 Webhook et WebSocket signés, interruption → tests simulés et serveur local
+- [x] P0 Fixtures A1/A2 et index L01-L12 → oracle de cohérence
+- [x] P0 ADR, backlog, écarts entre documents
+- [x] P0 **Porteur** : inscription au concours (déclarée le 30 déc.)
+- [ ] P0 **Porteur** : lecture du règlement, admissibilité
+- [x] P0 **Porteur** : compte Twilio créé, crédits du hackathon demandés (en attente au 30 déc.)
+- [ ] P0 **Porteur** : compte Twilio sorti du mode essai, addendum IA, numéro, plafond de dépense
+- [x] P0 **Porteur** : LLM et hébergeur validés (ADR-08, ADR-09)
+- [ ] P0 **Porteur** : créer les comptes console Claude et Render
+- [ ] P0 Spike : appel réel → CallSid noté, interruption entendue
+- [ ] P0 CI verte → premier push, après accord
+
+## S1 — 31 déc.-4 janv. → G1 : appel réel, interruption, reprise
+- [ ] P0 Déploiement HTTPS/WSS → `/health` public
+- [x] P0 Adaptateur LLM en streaming + stub → tests avec faux serveur
+- [ ] P0 Première réponse du vrai modèle au téléphone
+- [x] P0 PostgreSQL, Alembic, journal d'événements → migration rejouable, événement unique
+- [x] P0 `POST /voice/status` signé et dédupliqué → même événement deux fois = une ligne
+- [x] P0 Silence, reprise après coupure → simulé, serveur tué en plein appel
+- [ ] P0 Les mêmes cas sur un vrai appel → L02, L12 (partie voix)
+- [x] P0 Plafond d'appels et de minutes par jour, avant exposition publique
+- [ ] P0 Mesure de latence sur l'audio réel
+- [ ] P1 Accès par code et rôle (F02)
+
+## S2 — 5-9 janv. → G2 : mission, 2 sources, conflit traité
+- [ ] P0 Extraction JSON typée, reformulation confirmée (F03)
+- [ ] P0 Machine d'état durable et plan DAG (F07) → transitions interdites refusées
+- [ ] P0 `stock.read`, `participant.request_input`, consentement (F05)
+- [ ] P0 Contradictions et lacunes avec provenance → L03, L04
+- [ ] P1 Appel sortant vers contact consentant (F06)
+
+## S3 — 10-14 janv. → G3 : A1 réel, écrit et relu
+- [ ] P0 Connecteur du système métier de test (ADR-07)
+- [ ] P0 Registre d'outils, contrat `dry_run/execute/verify`, reçus
+- [ ] P0 Approbation liée au hash du plan, expiration (F08) → L05
+- [ ] P0 Idempotence et réconciliation après timeout (F09) → L06, L07
+- [ ] P0 A1 de bout en bout au téléphone → L01
+
+## S4 — 15-19 janv. → G4 : cycle de capitalisation complet
+- [ ] P0 Trace A1 → DSL typée (F11-F13), validation indépendante (F14) → L08
+- [ ] P0 Dry-run sans mutation (F15) → L09
+- [ ] P0 Approbation, version immuable, publication (F16)
+- [ ] P0 A2 au téléphone, valeurs recalculées, mesure T1/T2 (F17-F18) → L10, surplus, pénurie
+- [ ] P2 Proposition d'amélioration (F19)
+
+## S5 — 20-22 janv. → G5
+- [ ] P0 DomainPack réservation laboratoire → L11
+- [ ] P0 20 scénarios, 20 interruptions, T01-T15, limites documentées
+- [ ] P1 Console minimale trace/approbation
+- [ ] P2 ITSM, SimPy, français
+
+## S6 — 23-25 janv. → G6
+- [ ] P0 Accès juges gratuit et stable jusqu'au 17 février 02 h (Paris)
+- [ ] P0 Dépôt public, licence, README EN, vidéo < 3 min, Devpost EN
+- [ ] P0 Soumission avant le 25 janvier 20 h (Paris)

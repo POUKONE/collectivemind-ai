@@ -1,0 +1,93 @@
+# Décisions techniques (ADR) — mises à jour le 30 décembre 2026
+
+États : **RETENU** (appliqué, réversible), **PROPOSÉ** (attend le porteur), **BLOQUÉ** (attend un accès).
+
+## ADR-01 — Twilio Conversation Relay — PROPOSÉ, à figer au G0
+Conversation Relay + Programmable Voice, comme prévu en V2. Protocole documenté : texte streamé, message `interrupt`.
+Agent Connect est recommandé par le concours, mais sa doc impose en plus Conversation Orchestrator, un Memory Store et
+une clé API, et les deux pages lues ne décrivent pas la gestion des interruptions. Le tester coûterait du temps sur le chemin critique.
+Conséquence : pas de spike Agent Connect sauf demande du porteur.
+
+## ADR-02 — Compte Twilio payant obligatoire — BLOQUÉ (porteur)
+La doc Twilio liste `<ConversationRelay>` parmi les verbes **interdits en compte d'essai** ; l'essai n'offre pas non plus de
+numéro dédié et n'accepte que 5 numéros vérifiés. Sans passage en compte payant, G0 (spike) et G1 sont impossibles.
+Il faut aussi accepter l'addendum « Predictive and Generative AI/ML Features » dans la console.
+
+## ADR-03 — Numéro américain — PROPOSÉ
+Un numéro US local : 1,15 $/mois. Un numéro français local exige pour un particulier pièce d'identité et justificatif
+d'adresse en France (délai non publié), et son usage exclut les appels sortants automatisés.
+À vérifier : coût, pour le porteur, d'un appel vers les États-Unis depuis la France.
+
+## ADR-04 — Contribution humaine par appel entrant — PROPOSÉ
+Le responsable stock appelle le même numéro et rejoint la mission par un code. F06 (appel sortant) reste au backlog S2, mais
+n'est plus sur le chemin critique : coût vers mobile français, consentement et abus à maîtriser.
+
+## ADR-05 — Orchestrateur : machine d'état Python — RETENU
+États et transitions de la passation §6, persistés en base. LangGraph n'apporte rien de nécessaire au premier flux et ajoute
+un second mécanisme de persistance à concilier avec l'idempotence.
+
+## ADR-06 — Base de données : PostgreSQL — RETENU
+Docker et PostgreSQL sont absents du poste. C: est presque plein (4,8 Go libres), D: a 60 Go libres. Proposition : PostgreSQL géré chez
+l'hébergeur retenu (ADR-09). `compose.yaml` n'est pas livré, car il n'aurait pas pu être testé ici.
+
+## ADR-07 — Système métier de test — PROPOSÉ, à décider avant le 10 janvier
+Les documents prévoient ERPNext. En local, il faut Docker. Options :
+(a) installer Docker avec ses données sur D: (60 Go libres), après avoir libéré de l'espace sur C: ; (b) instance ERPNext hébergée (coût à chiffrer) ;
+(c) petit service de stock persistant écrit par nous, à présenter honnêtement comme système de test.
+Proposition : (b), avec repli (c) si l'instance n'est pas prête le 9 janvier.
+
+## ADR-08 — LLM : Claude Haiku 5.5, à confirmer par la mesure — RETENU (accord du porteur, 30 déc.)
+Prix officiels par million de tokens, lus le 30/12/2026. Coût par appel de 3 min : hypothèse de 24 requêtes, 72 000 tokens
+d'entrée et 3 600 de sortie, sans cache ni tokens de raisonnement.
+
+| Modèle | Entrée / sortie | Par appel | À savoir |
+|---|---|---|---|
+| Claude Haiku 5.5 (`claude-haiku-5-5`) | 0,10 / 0,50 $ | ~0,01 $ | Annoncé pour les tâches sensibles à la latence ; raisonnement réglable |
+| GPT-6 Luna (`gpt-6-luna`) | 0,10 / 0,50 $ | ~0,01 $ | Raisonnement désactivable ; outils, JSON et streaming ; pas d'offre gratuite |
+| Gemini 3.5 Flash-Lite | 0,30 / 2,50 $ | ~0,03 $ | Offre gratuite, mais données utilisées pour améliorer les produits |
+| Gemini 3.8 Flash | 1,50 / 7,50 $ dès le 1er janvier | ~0,14 $ | Même réserve sur l'offre gratuite |
+| GPT-OSS 120B chez Groq | 0,33 / 0,71 $ | ~0,03 $ | Environ 500 tokens/s annoncés |
+
+Haiku 5.5 et GPT-6 Luna sont à égalité de prix, et aucune source lue ne compare leur latence. Le choix de départ est donc réversible.
+Mesure en S1 : délai du premier token, JSON valide et choix d'outil sur les mêmes phrases. Si la cible n'est pas tenue, essayer
+GPT-6 Luna ou Groq avant G1. Un modèle plus fort du même fournisseur pourra servir à l'extraction du workflow (S4), hors temps réel.
+
+## ADR-09 — Hébergement : Render — RETENU (accord du porteur, 30 déc.)
+Prix officiels lus le 30/12/2026 ; application 512 Mo toujours active + petite base PostgreSQL.
+
+| Hébergeur | Coût mensuel | WebSocket | À savoir |
+|---|---|---|---|
+| Render | 13 $ (7 + 6), prix fixe | Aucune durée maximale | Un déploiement coupe les appels en cours |
+| Railway | ~8-10 $ estimés, à l'usage (minimum 5 $) | Aucune durée maximale | Le plafond dur (10 $ min.) met le service hors ligne |
+| Fly.io | ~8 $ (3,69 + 4) | Non vérifié | Pas de plafond trouvé ; base en pause sans connexion |
+| Google Cloud Run | Non chiffré | 60 min maximum, 5 par défaut | Plus de configuration, base à part |
+
+Exclus : Render gratuit (veille après 15 min, réveil d'environ une minute, donc appel raté) et sa base gratuite, qui expire
+après 30 jours, avant la fin du jugement. Ne pas déployer pendant la période de jugement.
+
+## Budget indicatif jusqu'au 17 février
+Render 26 $ (2 mois) + numéro US 2,30 $ + 300 min d'appel 23,55 $ + LLM ~1 $ pour 100 appels = **environ 53 $**, hors crédits,
+ERPNext, taxes et opérateur de l'appelant.
+
+## ADR-10 — Sécurité par défaut — RETENU
+`dry_run` par défaut, écriture limitée à une allowlist d'hôtes, signature Twilio obligatoire sur le webhook et la WebSocket,
+durée d'appel plafonnée, transcriptions jamais journalisées. La signature WebSocket est calculée sur l'URL `wss://` exacte du TwiML ;
+ce schéma vient d'un témoignage de développeur et non de la doc Twilio : **à confirmer au premier appel réel**.
+
+## ADR-11 — Licence MIT — PROPOSÉ
+Fichier `LICENSE` ajouté après accord, avant toute publication.
+
+## ADR-12 — Données d'appel — RETENU
+- Aucun numéro de téléphone n'est stocké. Le journal `events` ne contient ni parole ni numéro.
+- Les paroles sont gardées en base **uniquement pendant l'appel**, pour reprendre après une coupure, puis effacées à la
+  réception du statut final (ou après 24 h s'il n'arrive pas). La trace de mission, avec consentement, sera décidée au S2.
+- Budget : 50 appels et 60 minutes par jour (UTC) par défaut. Un appel en cours compte pour sa durée maximale.
+- Un appel refusé entend un message, ce qui coûte encore environ une minute entrante. Prévoir aussi une alerte côté Twilio.
+
+## Écarts entre documents
+| Sujet | Écart | Résolution |
+|---|---|---|
+| Dépôt public | Gantt : public dès S0. Passation : pas sans accord. | Passation ; dépôt local uniquement. |
+| Dépendances | Laboratoire : `requirements.txt`. Passation : `pyproject.toml`. | `pyproject.toml` + `constraints.txt`. |
+| Résultats | `lab/reports` ou `lab/results` selon les pages. | `lab/results`, ignoré par Git. |
+| Fixtures | En A1 et A2, stock + fournisseur = besoin exact : recopier « tout le disponible » suffirait à réussir. | Deux variantes ajoutées : surplus (commande à ignorer) et pénurie (résultat `PARTIAL`). |

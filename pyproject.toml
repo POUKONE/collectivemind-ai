@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "collectivemind-ai"
+version = "0.0.1"
+description = "Voice-first AI agent that turns a solved mission into a reusable, approved workflow"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "alembic>=1.13,<2",
+  "anthropic>=1,<2",
+  "fastapi>=0.115,<1",
+  "pydantic>=2,<3",
+  "psycopg[binary]>=3.2,<4",
+  "pydantic-settings>=2,<3",
+  "python-multipart",
+  "sqlalchemy>=2,<3",
+  "twilio>=9.5,<10",
+  "uvicorn[standard]",
+]
+
+[project.optional-dependencies]
+dev = ["httpx", "pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
