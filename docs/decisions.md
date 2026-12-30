@@ -74,8 +74,9 @@ ERPNext, taxes et opérateur de l'appelant.
 durée d'appel plafonnée, transcriptions jamais journalisées. La signature WebSocket est calculée sur l'URL `wss://` exacte du TwiML ;
 ce schéma vient d'un témoignage de développeur et non de la doc Twilio : **à confirmer au premier appel réel**.
 
-## ADR-11 — Licence MIT — PROPOSÉ
-Fichier `LICENSE` ajouté après accord, avant toute publication.
+## ADR-11 — Licence MIT et dépôt public — RETENU (accord du porteur, 30 déc.)
+MIT pour le code original. Dépôt public dès le 30 décembre, documents de conception compris. Auteur des commits : adresse
+anonyme de GitHub.
 
 ## ADR-12 — Données d'appel — RETENU
 - Aucun numéro de téléphone n'est stocké. Le journal `events` ne contient ni parole ni numéro.

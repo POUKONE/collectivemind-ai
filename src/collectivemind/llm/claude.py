@@ -31,12 +31,13 @@ MAX_TOOL_ROUNDS = 4  # someone is waiting on the line
 
 
 class ClaudeLLM:
-    def __init__(self, api_key: str, model: str, http_client=None):
+    def __init__(self, api_key: str, model: str, http_client=None, on_usage=lambda usage: None):
         # A caller is waiting: fail fast instead of the SDK's 10-minute default.
         self.client = anthropic.AsyncAnthropic(
             api_key=api_key, timeout=8.0, max_retries=1, http_client=http_client
         )
         self.model = model
+        self.on_usage = on_usage
 
     async def stream_reply(self, history: Sequence[Turn], desk: Desk) -> AsyncIterator[str]:
         state, tools = await desk.look()
@@ -60,6 +61,7 @@ class ClaudeLLM:
                     yield gap + token
                     spoke, gap = True, ""
                 message = await stream.get_final_message()
+            self.on_usage(message.usage)
             if message.stop_reason != "tool_use":  # a refused or truncated answer may hold half a tool call
                 break
             messages.append({"role": "assistant", "content": message.content})

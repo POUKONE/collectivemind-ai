@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "collectivemind-ai"
 version = "0.0.1"
 description = "Voice-first AI agent that turns a solved mission into a reusable, approved workflow"
+license = "MIT"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "alembic>=1.13,<2",

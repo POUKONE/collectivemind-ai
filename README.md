@@ -35,5 +35,10 @@ copy .env.example .env    # set DATABASE_URL
 
 Tests use SQLite; set `TEST_DATABASE_URL` to a disposable PostgreSQL database to run them there.
 
+`python -m collectivemind.llm.trial` previews a check of the real model on seven typed scenarios. It only calls the
+paid API with `--spend`, and stops before `--max-usd` (default 0.10).
+
 Project documents (French): [decisions](docs/decisions.md), [backlog](docs/backlog.md),
 [Sprint 0](docs/sprint-0-report.md) and [Sprint 1](docs/sprint-1-report.md) reports, [real-call runbook](docs/voice-spike.md).
+
+License: [MIT](LICENSE)

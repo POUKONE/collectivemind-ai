@@ -32,6 +32,8 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 ## S2 — 5-9 janv. → G2 : mission, 2 sources, conflit traité
 - [x] P0 Extraction typée par outils, confirmation contrôlée par le code (F03) → avec un faux modèle
 - [x] P0 Relier le moteur de mission à la conversation → trois appels simulés
+- [x] P0 Essai du vrai modèle préparé, plafonné → `docs/llm-trial.md`
+- [ ] P0 **Porteur** : clé Claude dans `.env`, accord pour lancer l'essai
 - [ ] P0 Mêmes scénarios avec le vrai modèle : bons outils, codes dictés, délai de réponse
 - [x] P0 Machine d'état durable et plan DAG (F07) → transitions interdites refusées
 - [x] P0 `stock.read` sur données fictives ; contributions avec consentement (F05)
@@ -61,5 +63,6 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 
 ## S6 — 23-25 janv. → G6
 - [ ] P0 Accès juges gratuit et stable jusqu'au 17 février 02 h (Paris)
-- [ ] P0 Dépôt public, licence, README EN, vidéo < 3 min, Devpost EN
+- [x] P0 Dépôt public et licence MIT
+- [ ] P0 README EN, vidéo < 3 min, Devpost EN
 - [ ] P0 Soumission avant le 25 janvier 20 h (Paris)
