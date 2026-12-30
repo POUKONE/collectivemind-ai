@@ -45,6 +45,8 @@ class StockContract(BaseModel):
 
 class StockPack:
     domain = "stock"
+    roles = ("stock manager",)  # who can be invited, besides the requester
+    catalog = {"SKU-CIM-01": "bag of cement"}
     contract_model = StockContract
     questions = {
         "sku": "Which item do you need?",
@@ -74,6 +76,14 @@ class StockPack:
             self.supply(sku): unit,
             self.lead_time(sku): "hour",
         }
+
+    @staticmethod
+    def may_report(role: str, subject: str) -> bool:
+        return role == "stock manager" and subject.startswith("stock/")
+
+    @staticmethod
+    def normal_unit(unit: str) -> str:
+        return UNITS.get(unit.strip().lower(), unit)
 
     def missing_fact(self, subject: str) -> str:
         kind, place, sku = subject.split("/", 2)

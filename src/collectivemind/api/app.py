@@ -10,6 +10,8 @@ from twilio.twiml.voice_response import Connect, VoiceResponse
 from collectivemind.config import Settings
 from collectivemind.llm.base import LLMProvider
 from collectivemind.llm.factory import build_llm
+from collectivemind.missions.engine import MissionEngine
+from collectivemind.packs.stock import FixtureStock, StockPack
 from collectivemind.storage.store import Store
 from collectivemind.voice.session import GREETING, VoiceSession
 
@@ -23,6 +25,8 @@ def create_app(settings: Settings | None = None, llm: LLMProvider | None = None)
         if db_url
         else None
     )
+
+    missions = MissionEngine(store.engine, StockPack(), FixtureStock(settings.stock_fixture)) if store else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -117,6 +121,6 @@ def create_app(settings: Settings | None = None, llm: LLMProvider | None = None)
             await ws.close(code=1008)  # before accept: handshake refused with 403
             return
         await ws.accept()
-        await VoiceSession(ws, llm, store, settings.silence_seconds).run()
+        await VoiceSession(ws, llm, store, missions, settings.silence_seconds).run()
 
     return app

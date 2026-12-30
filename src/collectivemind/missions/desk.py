@@ -1,0 +1,202 @@
+"""Between the model and the engine: which tools a caller gets, and whether a request is admissible now."""
+
+import asyncio
+import json
+import logging
+import re
+import time
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy.exc import SQLAlchemyError
+
+from collectivemind.llm.base import Tool, ToolResult
+from collectivemind.missions.engine import REQUESTER, Link, MissionEngine, Review
+from collectivemind.missions.model import MissionError
+
+log = logging.getLogger(__name__)
+
+
+class Args(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class NoArgs(Args):
+    pass
+
+
+class JoinArgs(Args):
+    code: str = Field(description="The six digits the caller gave, digits only", max_length=40)
+
+
+class ConsentArgs(Args):
+    agreed: bool = Field(strict=True)
+
+
+class ReportArgs(Args):
+    subject: str = Field(description="One of `reportable` in the current state, copied exactly", max_length=160)
+    value: int = Field(strict=True, description="The number the caller said. Never estimate it.")
+    unit: str = Field(max_length=16)
+
+
+class SettleArgs(Args):
+    subject: str = Field(description="The disputed subject, copied exactly", max_length=160)
+    value: int = Field(strict=True, description="One of the values already given by a source")
+    evidence: str = Field(description="How the caller checked, in a few words, without any name", max_length=300)
+
+
+DESCRIPTIONS = {
+    "update_request": "Save what the caller asks for. Send only the fields they gave or corrected. Opens a mission if "
+    "there is none. Then restate the request and ask for confirmation.",
+    "confirm_request": "The caller has just agreed with the request you restated. Reads the systems and plans.",
+    "check_systems": "Read the stock and supplier systems again.",
+    "join_mission": "The caller has a six-digit code for an existing mission.",
+    "record_consent": "The caller has just answered whether their information may be recorded under their role.",
+    "report_fact": "Record a figure the caller states from their own knowledge.",
+    "settle_conflict": "The caller has checked a disputed figure and tells which of the known values is right.",
+}
+OUTSIDER = ("update_request", "join_mission")
+REQUESTER_TOOLS = ("update_request", "confirm_request", "check_systems")
+CONTRIBUTOR_TOOLS = ("record_consent", "report_fact", "settle_conflict")
+
+
+class MissionDesk:
+    """One per call. `turn` is the number of times the caller has spoken."""
+
+    def __init__(self, engine: MissionEngine, call_sid: str):
+        self.engine = engine
+        self.pack = engine.pack
+        self.call_sid = call_sid
+        self.turn = 0
+        self.running: asyncio.Task | None = None
+        self.args = {
+            "update_request": self.pack.contract_model,
+            "confirm_request": NoArgs,
+            "check_systems": NoArgs,
+            "join_mission": JoinArgs,
+            "record_consent": ConsentArgs,
+            "report_fact": ReportArgs,
+            "settle_conflict": SettleArgs,
+        }
+
+    async def look(self) -> tuple[str, list[Tool]]:
+        state, names = await asyncio.to_thread(self._look)
+        return state, [Tool(n, DESCRIPTIONS[n], self.args[n].model_json_schema()) for n in names]
+
+    async def call(self, name: str, args: object) -> ToolResult:
+        # A started change always finishes, even if the caller interrupts: see settle().
+        self.running = asyncio.create_task(asyncio.to_thread(self._call, name, args))
+        return await asyncio.shield(self.running)
+
+    async def settle(self) -> None:
+        """Wait for an interrupted change, so that it cannot land after the caller's correction."""
+        if self.running:
+            await asyncio.wait([self.running])
+
+    # --- synchronous part, in a worker thread ---------------------------------------------------
+
+    def _look(self) -> tuple[str, tuple[str, ...]]:
+        link = self.engine.link(self.call_sid)
+        if link is None:
+            return self._dump({"mission": None, "catalog": self.pack.catalog}), OUTSIDER
+        names = REQUESTER_TOOLS if link.role == REQUESTER else CONTRIBUTOR_TOOLS
+        return self._state(link, self.engine.review(link.mission_id)), names
+
+    def _state(self, link: Link, r: Review) -> str:
+        state = {
+            "caller_role": link.role,
+            "status": r.status,
+            "request": r.request,
+            "open_questions": r.questions,
+            "plan": r.plan,
+        }
+        if link.role == REQUESTER:
+            state |= {"catalog": self.pack.catalog, "codes": self.engine.codes(link.mission_id)}
+        else:
+            state["consent"] = link.consent
+            if r.request.keys() >= self.pack.questions.keys():  # complete enough to know what is needed
+                required = self.pack.required(r.request)
+                state["reportable"] = {x: u for x, u in required.items() if self.pack.may_report(link.role, x)}
+        return self._dump(state)
+
+    @staticmethod
+    def _dump(state: dict) -> str:
+        return json.dumps(state, ensure_ascii=False)
+
+    def _call(self, name: str, args: object) -> ToolResult:
+        start = time.monotonic()
+        try:
+            link = self.engine.link(self.call_sid)
+            allowed = OUTSIDER if link is None else REQUESTER_TOOLS if link.role == REQUESTER else CONTRIBUTOR_TOOLS
+            if name not in allowed:
+                raise MissionError("this caller cannot do that")
+            result = ToolResult(getattr(self, f"_{name}")(link, self.args[name].model_validate(args)))
+        except ValidationError as e:
+            problems = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())
+            result = ToolResult(f"Refused, nothing changed. {problems}", ok=False)
+        except MissionError as e:
+            result = ToolResult(f"Refused, nothing changed. {e}", ok=False)
+        except SQLAlchemyError as e:
+            log.error("tool_storage_failed call_sid=%s tool=%s error=%s", self.call_sid, name, type(e).__name__)
+            result = ToolResult("The mission storage is unavailable. Tell the caller it may not be saved.", ok=False)
+        # Arguments are the caller's words: never logged.
+        log.info(
+            "tool call_sid=%s name=%s ok=%s ms=%d",
+            self.call_sid, name if name in self.args else "unknown", result.ok, (time.monotonic() - start) * 1000,
+        )
+        return result
+
+    def _answered(self, link: Link) -> None:
+        """The model cannot agree on the caller's behalf: they must have spoken since the last change."""
+        if self.turn <= link.changed_turn:
+            raise MissionError("the caller has not answered yet: restate it, ask, and wait for their reply")
+
+    def _update_request(self, link: Link | None, args: BaseModel) -> str:
+        fields = args.model_dump(exclude_none=True)
+        if not fields:
+            raise MissionError("nothing to save")
+        if (sku := fields.get("sku")) and sku not in self.pack.catalog:
+            raise MissionError(f"unknown item, the catalog has: {self.pack.catalog}")
+        mission_id = link.mission_id if link else self.engine.open(self.call_sid)
+        before = self.engine.review(mission_id).request
+        review = self.engine.amend(mission_id, **fields)
+        if review.request != before:
+            self.engine.mark_changed(self.call_sid, self.turn)
+        return self._state(self.engine.link(self.call_sid), review)
+
+    def _confirm_request(self, link: Link, _: NoArgs) -> str:
+        self._answered(link)
+        self.engine.confirm(link.mission_id)
+        return self._state(link, self.engine.read_systems(link.mission_id))
+
+    def _check_systems(self, link: Link, _: NoArgs) -> str:
+        return self._state(link, self.engine.read_systems(link.mission_id))
+
+    def _join_mission(self, _: None, args: JoinArgs) -> str:
+        link = self.engine.join(self.call_sid, re.sub(r"\D", "", args.code), self.turn)
+        return self._state(link, self.engine.review(link.mission_id))
+
+    def _record_consent(self, link: Link, args: ConsentArgs) -> str:
+        if args.agreed:  # withdrawing is always possible
+            self._answered(link)
+        self.engine.set_consent(self.call_sid, args.agreed)
+        return self._look()[0]
+
+    def _report_fact(self, link: Link, args: ReportArgs) -> str:
+        if not self.pack.may_report(link.role, args.subject):
+            raise MissionError("this role cannot report on that subject")
+        review = self.engine.contribute(
+            link.mission_id, link.role, args.subject, args.value, self.pack.normal_unit(args.unit), link.consent,
+            self.call_sid,
+        )
+        self.engine.mark_changed(self.call_sid, self.turn)
+        return self._state(link, review)
+
+    def _settle_conflict(self, link: Link, args: SettleArgs) -> str:
+        if not link.consent:
+            raise MissionError("the participant has not consented")
+        if not self.pack.may_report(link.role, args.subject):
+            raise MissionError("this role cannot settle that subject")
+        self._answered(link)
+        return self._state(
+            link, self.engine.resolve(link.mission_id, args.subject, args.value, link.role, args.evidence)
+        )

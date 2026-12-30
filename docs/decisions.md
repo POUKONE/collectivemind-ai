@@ -18,7 +18,7 @@ Un numéro US local : 1,15 $/mois. Un numéro français local exige pour un part
 d'adresse en France (délai non publié), et son usage exclut les appels sortants automatisés.
 À vérifier : coût, pour le porteur, d'un appel vers les États-Unis depuis la France.
 
-## ADR-04 — Contribution humaine par appel entrant — PROPOSÉ
+## ADR-04 — Contribution humaine par appel entrant — RÉALISÉ en simulation, à valider par le porteur
 Le responsable stock appelle le même numéro et rejoint la mission par un code. F06 (appel sortant) reste au backlog S2, mais
 n'est plus sur le chemin critique : coût vers mobile français, consentement et abus à maîtriser.
 
@@ -93,7 +93,19 @@ Fichier `LICENSE` ajouté après accord, avant toute publication.
   l'échéance est écarté.
 - Ajouts à la machine d'état de la passation : retour à `CLARIFY` si la demande change avant l'exécution, sortie de `BLOCKED`
   quand une information arrive.
-- Limite : le rôle de la personne n'est pas encore authentifié (F02), et la preuve est un texte libre.
+- Limite : la preuve est un texte libre.
+
+## ADR-14 — Le modèle demande, le code décide — RETENU
+- À chaque réplique, le modèle reçoit l'état réel de la mission et seulement les outils du rôle de l'appelant. Le code revérifie
+  le rôle, le format et la règle métier avant d'agir ; un refus est renvoyé au modèle, qui l'explique.
+- **Le modèle ne peut pas dire oui à la place de l'appelant.** Confirmer la demande, donner son consentement ou trancher une
+  contradiction exige que l'appelant ait repris la parole depuis le dernier changement.
+- Une modification commencée se termine toujours avant la suivante, même si l'appelant interrompt.
+- Codes à six chiffres, un par rôle, trois essais par appel. Ils sont en clair en base et absents des journaux.
+- Quatre allers-retours d'outils au maximum, puis le modèle doit parler.
+- Pas de mode `strict` pour les outils : la compilation du schéma peut ralentir la première réponse. Le code valide lui-même.
+- Limites : qui connaît un code obtient le rôle, donc le demandeur pourrait se faire passer pour le responsable. Le code ne
+  vérifie ni que la reformulation a été entendue en entier, ni ce que le modèle dit ensuite. Un appel = une mission.
 
 ## Écarts entre documents
 | Sujet | Écart | Résolution |

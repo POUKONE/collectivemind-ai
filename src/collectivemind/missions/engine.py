@@ -1,18 +1,21 @@
 """Durable mission engine. The model may propose; every rule and transition is decided here."""
 
 import logging
+import secrets
 from dataclasses import dataclass, field
 from uuid import uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from collectivemind.missions.model import TRANSITIONS, Claim, Knowledge, MissionError, Status, reconcile
-from collectivemind.storage.models import ClaimRow, Event, Mission, ResolutionRow
+from collectivemind.storage.models import ClaimRow, Event, Invite, Mission, Participant, ResolutionRow
 
 log = logging.getLogger(__name__)
 
+REQUESTER = "requester"
+MAX_JOIN_ATTEMPTS = 3  # per call; the daily call cap bounds the rest
 OPEN = {Status.PLANNING, Status.COLLECTING, Status.WAIT_APPROVAL, Status.BLOCKED}
 
 
@@ -23,6 +26,17 @@ class Review:
     status: Status
     questions: list[str] = field(default_factory=list)
     plan: dict | None = None
+    request: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Link:
+    """What a call is to a mission."""
+
+    mission_id: str
+    role: str
+    consent: bool
+    changed_turn: int
 
 
 class MissionEngine:
@@ -34,6 +48,7 @@ class MissionEngine:
     # --- request --------------------------------------------------------------------------------
 
     def open(self, call_sid: str) -> str:
+        """Create a mission. The call becomes its requester; one code per role lets others in."""
         mission_id = str(uuid4())
         with Session(self.db) as s, s.begin():
             m = Mission(
@@ -42,7 +57,61 @@ class MissionEngine:
             s.add(m)
             s.flush()
             self._move(s, m, Status.CLARIFY)
+            s.add(Participant(call_sid=call_sid, mission_id=mission_id, role=REQUESTER, consent=True))
+            for role in (REQUESTER, *self.pack.roles):
+                s.add(Invite(code=self._new_code(s), mission_id=mission_id, role=role))
+                s.flush()
         return mission_id
+
+    # --- who is calling -------------------------------------------------------------------------
+
+    def link(self, call_sid: str) -> Link | None:
+        with Session(self.db) as s:
+            p = s.get(Participant, call_sid)
+            return p and Link(p.mission_id, p.role, p.consent, p.changed_turn)
+
+    def join(self, call_sid: str, code: str, turn: int = 0) -> Link:
+        with Session(self.db) as s:
+            if s.get(Participant, call_sid):
+                raise MissionError("this call already belongs to a mission")
+            failed = select(func.count()).where(Event.call_sid == call_sid, Event.type == "join_failed")
+            if s.scalar(failed) >= MAX_JOIN_ATTEMPTS:
+                raise MissionError("too many wrong codes, the caller must hang up")
+            invite = s.get(Invite, code)
+            if invite is None:
+                s.add(Event(event_id=str(uuid4()), call_sid=call_sid, type="join_failed", data={}))
+                s.commit()
+                raise MissionError("unknown code")
+            m = self._get(s, invite.mission_id)
+            if not TRANSITIONS[Status(m.status)]:
+                raise MissionError("this mission is over")
+            link = Link(m.id, invite.role, invite.role == REQUESTER, turn)
+            s.add(Participant(call_sid=call_sid, mission_id=m.id, role=link.role, consent=link.consent, changed_turn=turn))
+            self._event(s, m, "joined", {"role": link.role}, call_sid)
+            s.commit()
+            return link
+
+    def set_consent(self, call_sid: str, agreed: bool) -> None:
+        with Session(self.db) as s, s.begin():
+            p = s.get(Participant, call_sid)
+            p.consent = agreed
+            self._event(s, self._get(s, p.mission_id), "consent", {"role": p.role, "agreed": agreed}, call_sid)
+
+    def mark_changed(self, call_sid: str, turn: int) -> None:
+        with Session(self.db) as s, s.begin():
+            s.get(Participant, call_sid).changed_turn = turn
+
+    def codes(self, mission_id: str) -> dict[str, str]:
+        with Session(self.db) as s:
+            return {i.role: i.code for i in s.scalars(select(Invite).where(Invite.mission_id == mission_id))}
+
+    @staticmethod
+    def _new_code(s: Session) -> str:
+        while s.get(Invite, code := f"{secrets.randbelow(1_000_000):06d}"):
+            pass
+        return code
+
+    # --- the request itself ---------------------------------------------------------------------
 
     def amend(self, mission_id: str, **fields) -> Review:
         """Set or correct the request. A changed request must be confirmed again."""
@@ -116,7 +185,7 @@ class MissionEngine:
             m = self._get(s, mission_id, {Status.CLARIFY} | OPEN)
             m.plan = None
             self._move(s, m, Status.BLOCKED, reason=reason)
-            return Review(Status.BLOCKED, [reason])
+            return Review(Status.BLOCKED, [reason], request=m.contract)
 
     def review(self, mission_id: str) -> Review:
         with Session(self.db) as s, s.begin():
@@ -159,9 +228,14 @@ class MissionEngine:
     def _review(self, s: Session, m: Mission) -> Review:
         """Move as far as the facts allow, and no further."""
         if m.status == Status.CLARIFY:
-            return Review(Status.CLARIFY, [self.pack.questions[f] for f in self._missing_fields(m)])
+            questions = [self.pack.questions[f] for f in self._missing_fields(m)]
+            return Review(Status.CLARIFY, questions, request=m.contract)
+        if m.status == Status.BLOCKED:
+            blocked = select(Event.data).where(Event.mission_id == m.id, Event.type == "mission_status")
+            why = s.scalars(blocked.order_by(Event.id.desc()).limit(1)).one()
+            return Review(Status.BLOCKED, [why["reason"]], request=m.contract)
         if m.status not in (Status.PLANNING, Status.COLLECTING):
-            return Review(Status(m.status), plan=m.plan)
+            return Review(Status(m.status), plan=m.plan, request=m.contract)
         s.flush()
         known = self._knowledge(s, m)
         required = self.pack.required(m.contract)
@@ -172,17 +246,17 @@ class MissionEngine:
             questions = [self.pack.human_check(m.contract, known)]
         if questions:
             self._move(s, m, Status.COLLECTING)
-            return Review(Status.COLLECTING, questions)
+            return Review(Status.COLLECTING, questions, request=m.contract)
         self._move(s, m, Status.PLANNING)
         plan = self.pack.plan(m.contract, known.facts)
         if not plan["steps"]:
             reason = "No source can supply this request in time."
             self._move(s, m, Status.BLOCKED, reason=reason)
-            return Review(Status.BLOCKED, [reason])
+            return Review(Status.BLOCKED, [reason], request=m.contract)
         m.plan, m.plan_version = plan, m.plan_version + 1
         self._event(s, m, "plan_proposed", {"version": m.plan_version, "plan": plan})
         self._move(s, m, Status.WAIT_APPROVAL)
-        return Review(Status.WAIT_APPROVAL, plan=plan)
+        return Review(Status.WAIT_APPROVAL, plan=plan, request=m.contract)
 
     def _knowledge(self, s: Session, m: Mission) -> Knowledge:
         required = self.pack.required(m.contract)  # claims about a previous version of the request do not count

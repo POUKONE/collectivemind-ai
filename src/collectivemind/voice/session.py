@@ -12,6 +12,8 @@ from fastapi import WebSocket, WebSocketDisconnect
 from sqlalchemy.exc import SQLAlchemyError
 
 from collectivemind.llm.base import LLMProvider, Turn
+from collectivemind.missions.desk import MissionDesk
+from collectivemind.missions.engine import MissionEngine
 from collectivemind.storage.store import Store
 
 log = logging.getLogger(__name__)
@@ -29,10 +31,14 @@ def speech_seconds(text: str) -> float:
 
 
 class VoiceSession:
-    def __init__(self, ws: WebSocket, llm: LLMProvider, store: Store, silence_seconds: float):
+    def __init__(
+        self, ws: WebSocket, llm: LLMProvider, store: Store, missions: MissionEngine, silence_seconds: float
+    ):
         self.ws = ws
         self.llm = llm
         self.store = store
+        self.missions = missions
+        self.desk: MissionDesk | None = None
         self.silence_seconds = silence_seconds
         self.call_sid = ""
         self.history: list[Turn] = []
@@ -85,6 +91,7 @@ class VoiceSession:
             await self.ws.send_json({"type": "end"})
             return
         self.call_sid = call_sid
+        self.desk = MissionDesk(self.missions, call_sid)
         # The budget runs from admission, so reconnecting does not reset it.
         self.limit.reschedule(asyncio.get_running_loop().time() + max(remaining, 0))
         self.history = await asyncio.to_thread(self.store.load_turns, call_sid)
@@ -99,8 +106,9 @@ class VoiceSession:
 
     async def _speak(self) -> None:
         start, first_ms, reply = time.monotonic(), None, ""
+        self.desk.turn = sum(t.role == "user" for t in self.history)
         try:
-            async for token in self.llm.stream_reply(self.history):
+            async for token in self.llm.stream_reply(self.history, self.desk):
                 await self.ws.send_json({"type": "text", "token": token, "last": False})
                 if first_ms is None:
                     # Server-side share only; real latency must be measured on call audio.
@@ -177,3 +185,5 @@ class VoiceSession:
         self.reply = self.silence = None
         if self.saving:
             await self.saving
+        if self.desk:
+            await self.desk.settle()

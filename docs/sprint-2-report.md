@@ -4,9 +4,10 @@
 
 ## Livré, en simulation
 - Mission enregistrée en base, avec transitions contrôlées et trace de chaque étape.
-- Demande typée : article, quantité, unité, site, échéance ; l'agent sait ce qui manque.
-- Lecture du stock et du fournisseur fictifs, contribution humaine avec consentement.
+- Demande typée, lecture du stock et du fournisseur fictifs, contribution humaine avec consentement.
 - Contradictions bloquantes, arbitrage avec preuve, plan recalculé si une donnée change.
+- Conversation reliée aux missions : le modèle demande une action par un outil, le code l'accepte ou la refuse (ADR-14).
+- Codes à six chiffres : le responsable stock rejoint la mission, le demandeur peut rappeler.
 
 | Cas | Résultat du plan |
 |---|---|
@@ -16,7 +17,16 @@
 | Pénurie : besoin 200 | réserver 100, commander 60, manque 40 annoncé |
 | L03 : système 120, responsable 80 | plan bloqué, question posée |
 
-## Non fait
-- Le téléphone et le LLM ne pilotent pas encore les missions.
+## Scénario simulé de bout en bout
+Trois appels passent par la vraie boucle vocale et le vrai adaptateur Claude, face à un **faux serveur Claude dont les réponses
+sont écrites d'avance** : demande, avis contraire du responsable, puis rappel du demandeur, qui obtient le plan (80 réservés,
+80 commandés, 40 manquants).
+
+## Vérifié le 30 décembre
+- 104 tests réussis sur PostgreSQL 16 ; 102 sur SQLite (2 demandent PostgreSQL).
+- Trois garde-fous retirés tour à tour dans une copie : à chaque fois, des tests échouent.
+
+## Non vérifié, non fait
+- **Le vrai modèle n'a jamais répondu.** On ignore s'il choisit les bons outils, comprend un code dicté ou reste assez rapide.
+- Aucun appel réel.
 - Aucune réservation ni commande n'est exécutée : le plan s'arrête à « en attente d'approbation » (Sprint 3).
-- Le rôle du participant n'est pas authentifié.

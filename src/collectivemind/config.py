@@ -1,6 +1,7 @@
 """Typed settings. Safe by default: dry-run, no external host writable."""
 
 from enum import StrEnum
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -30,6 +31,8 @@ class Settings(BaseSettings):
     llm_provider: Literal["stub", "anthropic"] = "stub"
     llm_model: str = "claude-haiku-5-5"
     llm_api_key: SecretStr = SecretStr("")
+    # Synthetic stock snapshot, until a test ERP is connected.
+    stock_fixture: Path = Path("lab/fixtures/stock_a1.json")
     max_call_seconds: int = Field(default=180, gt=0, le=600)
     max_calls_per_day: int = Field(default=50, ge=0)
     max_minutes_per_day: int = Field(default=60, ge=0)

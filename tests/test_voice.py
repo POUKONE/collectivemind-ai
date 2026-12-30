@@ -23,7 +23,7 @@ class FakeLLM:
     def __init__(self, fn):
         self.fn, self.seen = fn, []
 
-    def stream_reply(self, history):
+    def stream_reply(self, history, desk):
         self.seen.append([(t.role, t.text) for t in history])
         return self.fn(history)
 
@@ -38,13 +38,15 @@ def sign(url, params=None):
 
 
 class Line:
+    sid = "CA1"
+
     def __init__(self, db_url, llm=None, **kw):
         cfg = {"public_base_url": BASE, "twilio_auth_token": TOKEN, "database_url": db_url, **kw}
-        self.llm = FakeLLM(llm or echo)
+        self.llm = llm if hasattr(llm, "stream_reply") else FakeLLM(llm or echo)
         self.http = TestClient(create_app(Settings(_env_file=None, **cfg), self.llm))
 
     def post(self, path, **form):
-        form = {"CallSid": "CA1", **form}
+        form = {"CallSid": self.sid, **form}
         return self.http.post(path, data=form, headers=sign(BASE + path, form))
 
     def dial(self, **setup):
@@ -58,7 +60,7 @@ class Line:
         class Opened:
             def __enter__(_):
                 s = original()
-                s.send_json({"type": "setup", "callSid": "CA1", **setup})
+                s.send_json({"type": "setup", "callSid": self.sid, **setup})
                 return s
 
             def __exit__(_, *a):

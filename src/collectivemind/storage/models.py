@@ -64,6 +64,29 @@ class Mission(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class Invite(Base):
+    """A spoken code that lets another call join the mission under one role."""
+
+    __tablename__ = "invites"
+
+    code: Mapped[str] = mapped_column(String(6), primary_key=True)
+    mission_id: Mapped[str] = mapped_column(ForeignKey("missions.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(64))
+
+
+class Participant(Base):
+    """What one call may do. No name, no number."""
+
+    __tablename__ = "participants"
+
+    call_sid: Mapped[str] = mapped_column(ForeignKey("calls.call_sid"), primary_key=True)
+    mission_id: Mapped[str] = mapped_column(ForeignKey("missions.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(64))
+    consent: Mapped[bool] = mapped_column(default=False)
+    # Caller turn that last changed something. What follows needs a later turn, so the caller had a chance to object.
+    changed_turn: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class ClaimRow(Base):
     """What one source said, never overwritten. The latest claim of each source counts."""
 

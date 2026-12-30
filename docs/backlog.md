@@ -27,14 +27,15 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 - [ ] P0 Les mêmes cas sur un vrai appel → L02, L12 (partie voix)
 - [x] P0 Plafond d'appels et de minutes par jour, avant exposition publique
 - [ ] P0 Mesure de latence sur l'audio réel
-- [ ] P1 Accès par code et rôle (F02)
+- [x] P1 Accès par code et rôle (F02) → en simulation
 
 ## S2 — 5-9 janv. → G2 : mission, 2 sources, conflit traité
-- [ ] P0 Extraction JSON typée par le LLM, reformulation à voix haute (F03)
-- [ ] P0 Relier le moteur de mission à la conversation téléphonique
+- [x] P0 Extraction typée par outils, confirmation contrôlée par le code (F03) → avec un faux modèle
+- [x] P0 Relier le moteur de mission à la conversation → trois appels simulés
+- [ ] P0 Mêmes scénarios avec le vrai modèle : bons outils, codes dictés, délai de réponse
 - [x] P0 Machine d'état durable et plan DAG (F07) → transitions interdites refusées
 - [x] P0 `stock.read` sur données fictives ; contributions avec consentement (F05)
-- [ ] P0 `participant.request_input` : le responsable rejoint la mission par téléphone (ADR-04)
+- [x] P0 `participant.request_input` : le responsable rejoint la mission par code (ADR-04) → en simulation
 - [x] P0 Contradictions et lacunes avec provenance → L03, L04 en simulation
 - [ ] P1 Appel sortant vers contact consentant (F06)
 

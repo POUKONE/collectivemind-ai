@@ -204,6 +204,7 @@ def test_nothing_available_blocks_the_mission(lab):
     x.confirmed()
     x.m.read_systems(x.id)
     assert x.manager(0).status == "BLOCKED"
+    assert x.m.review(x.id).questions == ["No source can supply this request in time."]
 
 
 def test_changing_the_request_requires_a_new_confirmation(lab):  # L02, business side
