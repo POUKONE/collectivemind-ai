@@ -40,6 +40,7 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 - [x] P0 `participant.request_input` : le responsable rejoint la mission par code (ADR-04) → en simulation
 - [x] P0 Contradictions et lacunes avec provenance → L03, L04 en simulation
 - [ ] P1 Appel sortant vers contact consentant (F06)
+- [ ] P2 Conseiller OpenClaw en lecture seule, après G1 seulement (ADR-15)
 
 ## S3 — 10-14 janv. → G3 : A1 réel, écrit et relu
 - [ ] P0 Connecteur du système métier de test (ADR-07)

@@ -108,6 +108,18 @@ anonyme de GitHub.
 - Limites : qui connaît un code obtient le rôle, donc le demandeur pourrait se faire passer pour le responsable. Le code ne
   vérifie ni que la reformulation a été entendue en entier, ni ce que le modèle dit ensuite. Un appel = une mission.
 
+## ADR-15 — Architecture hybride, OpenClaw facultatif — PRINCIPE VALIDÉ, intégration non validée
+Source : note « POC d'architecture hybride » du porteur, 30 décembre. Elle propose le numéro ADR-12, déjà pris ici.
+- Le produit reste natif : Conversation Relay, missions, contradictions, actions vérifiées et workflows vivent dans ce dépôt.
+- OpenClaw pourrait devenir un **conseiller en lecture seule**, dans un service privé séparé : il propose une étape, il n'exécute
+  rien. Données synthétiques seulement, délai borné, repli natif s'il est absent. Aucun tour de parole simple ne l'attend.
+- Pas de Lobster pour les mutations du MVP, pas de deuxième pile vocale.
+- Le module `desk.py` applique déjà cette frontière au LLM (ADR-14) : un conseiller passerait par les mêmes contrôles.
+- Essai au plus tôt au S2, **seulement si G1 est franchi**, avec Node compatible et une version épinglée. Sans gain net mesuré,
+  l'idée est abandonnée et le rejet documenté. Aucune dépendance ajoutée à partir du S5.
+- Repris de la note sans revérification : version et prérequis d'OpenClaw, comportement de Lobster, 9 tests du POC. Le script
+  compagnon n'a pas été fourni ; ces tests ne portent pas sur un OpenClaw réel.
+
 ## Écarts entre documents
 | Sujet | Écart | Résolution |
 |---|---|---|
