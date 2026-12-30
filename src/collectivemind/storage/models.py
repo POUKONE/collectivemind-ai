@@ -32,6 +32,7 @@ class Event(Base):
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     event_id: Mapped[str] = mapped_column(String(160), unique=True)
     call_sid: Mapped[str] = mapped_column(String(64), index=True)
+    mission_id: Mapped[str | None] = mapped_column(String(36), index=True)
     type: Mapped[str] = mapped_column(String(64))
     data: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(
@@ -48,3 +49,43 @@ class TurnRow(Base):
     position: Mapped[int] = mapped_column(Integer, primary_key=True)
     role: Mapped[str] = mapped_column(String(16))
     text: Mapped[str] = mapped_column(Text)
+
+
+class Mission(Base):
+    __tablename__ = "missions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    call_sid: Mapped[str] = mapped_column(ForeignKey("calls.call_sid"), index=True)  # the call that opened it
+    domain: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    contract: Mapped[dict] = mapped_column(JSON)
+    plan: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    plan_version: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ClaimRow(Base):
+    """What one source said, never overwritten. The latest claim of each source counts."""
+
+    __tablename__ = "claims"
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    mission_id: Mapped[str] = mapped_column(ForeignKey("missions.id", ondelete="CASCADE"), index=True)
+    subject: Mapped[str] = mapped_column(String(160))
+    value: Mapped[int] = mapped_column(Integer)
+    unit: Mapped[str] = mapped_column(String(16))
+    source: Mapped[str] = mapped_column(String(64))  # a system or a role, never a person's name
+    human: Mapped[bool]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ResolutionRow(Base):
+    """A person settled a contradiction by choosing one of the claimed values."""
+
+    __tablename__ = "resolutions"
+
+    mission_id: Mapped[str] = mapped_column(ForeignKey("missions.id", ondelete="CASCADE"), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(160), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer)
+    decided_by: Mapped[str] = mapped_column(String(64))
+    evidence: Mapped[str] = mapped_column(Text)

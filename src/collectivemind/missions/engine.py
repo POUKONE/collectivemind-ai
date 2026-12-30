@@ -1,0 +1,223 @@
+"""Durable mission engine. The model may propose; every rule and transition is decided here."""
+
+import logging
+from dataclasses import dataclass, field
+from uuid import uuid4
+
+from pydantic import ValidationError
+from sqlalchemy import Engine, select
+from sqlalchemy.orm import Session
+
+from collectivemind.missions.model import TRANSITIONS, Claim, Knowledge, MissionError, Status, reconcile
+from collectivemind.storage.models import ClaimRow, Event, Mission, ResolutionRow
+
+log = logging.getLogger(__name__)
+
+OPEN = {Status.PLANNING, Status.COLLECTING, Status.WAIT_APPROVAL, Status.BLOCKED}
+
+
+@dataclass(frozen=True)
+class Review:
+    """Where the mission stands and what to say next."""
+
+    status: Status
+    questions: list[str] = field(default_factory=list)
+    plan: dict | None = None
+
+
+class MissionEngine:
+    def __init__(self, engine: Engine, pack, source):
+        self.db = engine
+        self.pack = pack
+        self.source = source
+
+    # --- request --------------------------------------------------------------------------------
+
+    def open(self, call_sid: str) -> str:
+        mission_id = str(uuid4())
+        with Session(self.db) as s, s.begin():
+            m = Mission(
+                id=mission_id, call_sid=call_sid, domain=self.pack.domain, status=Status.NEW, contract={}, plan_version=0
+            )
+            s.add(m)
+            s.flush()
+            self._move(s, m, Status.CLARIFY)
+        return mission_id
+
+    def amend(self, mission_id: str, **fields) -> Review:
+        """Set or correct the request. A changed request must be confirmed again."""
+        with Session(self.db) as s, s.begin():
+            m = self._get(s, mission_id, {Status.CLARIFY} | OPEN)
+            try:
+                contract = self.pack.contract_model.model_validate({**m.contract, **fields})
+            except ValidationError as e:
+                raise MissionError("; ".join(f"{x['loc'][0]}: {x['msg']}" for x in e.errors())) from None
+            new = contract.model_dump(exclude_none=True)
+            if new != m.contract:
+                self._event(s, m, "request_changed", {k: v for k, v in new.items() if m.contract.get(k) != v})
+                m.contract, m.plan = new, None
+                self._move(s, m, Status.CLARIFY)
+            return self._review(s, m)
+
+    def confirm(self, mission_id: str) -> Review:
+        """The caller agreed with the restated request."""
+        with Session(self.db) as s, s.begin():
+            m = self._get(s, mission_id, {Status.CLARIFY})
+            if missing := self._missing_fields(m):
+                raise MissionError(f"cannot confirm, missing: {', '.join(missing)}")
+            self._move(s, m, Status.PLANNING)
+            return self._review(s, m)
+
+    # --- collective knowledge -------------------------------------------------------------------
+
+    def read_systems(self, mission_id: str) -> Review:
+        with Session(self.db) as s:
+            contract = dict(self._get(s, mission_id, OPEN).contract)
+        try:
+            claims = self.source.read(contract)  # outside any transaction: it may be slow
+        except Exception as e:
+            log.error("source_failed mission=%s error=%s", mission_id, type(e).__name__)
+            with Session(self.db) as s, s.begin():
+                m = self._get(s, mission_id, OPEN)
+                self._event(s, m, "source_failed", {"error": type(e).__name__})
+                return self._review(s, m)
+        return self._add(mission_id, claims)
+
+    def contribute(
+        self, mission_id: str, role: str, subject: str, value: int, unit: str, consent: bool, call_sid: str | None = None
+    ) -> Review:
+        """A person's statement, recorded under their role and only with their consent."""
+        if not consent:
+            raise MissionError("the participant has not consented")
+        return self._add(mission_id, [Claim(subject, value, unit, role, human=True)], call_sid)
+
+    def resolve(self, mission_id: str, subject: str, value: int, decided_by: str, evidence: str) -> Review:
+        """Settle a contradiction. Only a value that a source gave can be chosen."""
+        if not evidence.strip():
+            raise MissionError("evidence is required")
+        with Session(self.db) as s, s.begin():
+            m = self._get(s, mission_id, OPEN)
+            conflict = next((c for c in self._knowledge(s, m).conflicts if c.subject == subject), None)
+            if conflict is None:
+                raise MissionError("no open contradiction on this subject")
+            if value not in {c.value for c in conflict.claims}:
+                raise MissionError("the value was not given by any source")
+            s.add(
+                ResolutionRow(
+                    mission_id=m.id, subject=subject, value=value, decided_by=decided_by, evidence=evidence.strip()
+                )
+            )
+            self._event(s, m, "conflict_resolved", {"subject": subject, "value": value, "by": decided_by})
+            return self._review(s, m)
+
+    def block(self, mission_id: str, reason: str) -> Review:
+        """Nobody can answer for now. New information reopens the mission."""
+        with Session(self.db) as s, s.begin():
+            m = self._get(s, mission_id, {Status.CLARIFY} | OPEN)
+            m.plan = None
+            self._move(s, m, Status.BLOCKED, reason=reason)
+            return Review(Status.BLOCKED, [reason])
+
+    def review(self, mission_id: str) -> Review:
+        with Session(self.db) as s, s.begin():
+            return self._review(s, self._get(s, mission_id))
+
+    # --- internals ------------------------------------------------------------------------------
+
+    def _add(self, mission_id: str, claims: list[Claim], call_sid: str | None = None) -> Review:
+        with Session(self.db) as s, s.begin():
+            m = self._get(s, mission_id, OPEN)
+            required = self.pack.required(m.contract)
+            latest = {(c.subject, c.source): c.value for c in self._claims(s, m)}
+            changed = False
+            for c in claims:
+                if c.subject not in required:
+                    raise MissionError(f"not relevant to this mission: {c.subject}")
+                if c.unit != required[c.subject]:
+                    raise MissionError(f"expected {required[c.subject]}, got {c.unit}")
+                if type(c.value) is not int or c.value < 0:
+                    raise MissionError("the value must be a whole number, zero or more")
+                if latest.get((c.subject, c.source)) == c.value:
+                    continue  # nothing new
+                changed = True
+                s.add(
+                    ClaimRow(
+                        mission_id=m.id, subject=c.subject, value=c.value, unit=c.unit, source=c.source, human=c.human
+                    )
+                )
+                self._event(
+                    s, m, "claim", {"subject": c.subject, "value": c.value, "source": c.source, "human": c.human}, call_sid
+                )
+                if old := s.get(ResolutionRow, (m.id, c.subject)):
+                    s.delete(old)  # settled on information that has since changed
+            s.flush()
+            if changed and m.status in (Status.WAIT_APPROVAL, Status.BLOCKED):
+                m.plan = None
+                self._move(s, m, Status.PLANNING)
+            return self._review(s, m)
+
+    def _review(self, s: Session, m: Mission) -> Review:
+        """Move as far as the facts allow, and no further."""
+        if m.status == Status.CLARIFY:
+            return Review(Status.CLARIFY, [self.pack.questions[f] for f in self._missing_fields(m)])
+        if m.status not in (Status.PLANNING, Status.COLLECTING):
+            return Review(Status(m.status), plan=m.plan)
+        s.flush()
+        known = self._knowledge(s, m)
+        required = self.pack.required(m.contract)
+        questions = [self.pack.conflict_question(c) for c in known.conflicts]
+        disputed = {c.subject for c in known.conflicts}
+        questions += [self.pack.missing_fact(x) for x in required if x not in known.facts and x not in disputed]
+        if not questions and not known.human_subjects:
+            questions = [self.pack.human_check(m.contract, known)]
+        if questions:
+            self._move(s, m, Status.COLLECTING)
+            return Review(Status.COLLECTING, questions)
+        self._move(s, m, Status.PLANNING)
+        plan = self.pack.plan(m.contract, known.facts)
+        if not plan["steps"]:
+            reason = "No source can supply this request in time."
+            self._move(s, m, Status.BLOCKED, reason=reason)
+            return Review(Status.BLOCKED, [reason])
+        m.plan, m.plan_version = plan, m.plan_version + 1
+        self._event(s, m, "plan_proposed", {"version": m.plan_version, "plan": plan})
+        self._move(s, m, Status.WAIT_APPROVAL)
+        return Review(Status.WAIT_APPROVAL, plan=plan)
+
+    def _knowledge(self, s: Session, m: Mission) -> Knowledge:
+        required = self.pack.required(m.contract)  # claims about a previous version of the request do not count
+        resolutions = s.scalars(select(ResolutionRow).where(ResolutionRow.mission_id == m.id))
+        return reconcile(
+            (c for c in self._claims(s, m) if required.get(c.subject) == c.unit),
+            {r.subject: r.value for r in resolutions},
+        )
+
+    @staticmethod
+    def _claims(s: Session, m: Mission) -> list[Claim]:
+        rows = s.scalars(select(ClaimRow).where(ClaimRow.mission_id == m.id).order_by(ClaimRow.id))
+        return [Claim(r.subject, r.value, r.unit, r.source, r.human) for r in rows]
+
+    def _missing_fields(self, m: Mission) -> list[str]:
+        return [f for f in self.pack.questions if f not in m.contract]
+
+    @staticmethod
+    def _get(s: Session, mission_id: str, allowed: set[Status] | None = None) -> Mission:
+        # The row lock serialises everything that happens to one mission.
+        m = s.get(Mission, mission_id, with_for_update=True)
+        if m is None:
+            raise MissionError("unknown mission")
+        if allowed is not None and m.status not in allowed:
+            raise MissionError(f"not possible while the mission is {m.status}")
+        return m
+
+    def _move(self, s: Session, m: Mission, to: Status, **data) -> None:
+        if m.status == to:
+            return
+        if to not in TRANSITIONS[Status(m.status)]:
+            raise MissionError(f"forbidden transition {m.status} -> {to}")
+        self._event(s, m, "mission_status", {"from": str(m.status), "to": str(to), **data})
+        m.status = to
+
+    @staticmethod
+    def _event(s: Session, m: Mission, type: str, data: dict, call_sid: str | None = None) -> None:
+        s.add(Event(event_id=str(uuid4()), call_sid=call_sid or m.call_sid, mission_id=m.id, type=type, data=data))

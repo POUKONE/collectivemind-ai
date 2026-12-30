@@ -5,7 +5,9 @@ experience into a validated workflow, then reuses it to solve a second mission f
 
 **Status: Sprint 1 in progress.** Implemented: signed Twilio webhooks, Conversation Relay loop (streaming,
 interruptions, silence, resume after a dropped connection), event journal, daily budget guard, and a
-swappable LLM provider (scripted stub or Claude). Not implemented yet: missions, business actions, workflows.
+swappable LLM provider (scripted stub or Claude). A durable mission engine (synthetic stock data, sourced claims,
+contradictions, computed plan) works in simulation but is not connected to the phone conversation yet.
+Not implemented yet: business actions, workflows.
 Everything so far is tested with simulated messages: no real phone call or real LLM request has been made.
 
 ## Run (Python 3.12)

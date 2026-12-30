@@ -84,6 +84,17 @@ Fichier `LICENSE` ajouté après accord, avant toute publication.
 - Budget : 50 appels et 60 minutes par jour (UTC) par défaut. Un appel en cours compte pour sa durée maximale.
 - Un appel refusé entend un message, ce qui coûte encore environ une minute entrante. Prévoir aussi une alerte côté Twilio.
 
+## ADR-13 — Contradictions et plan — RETENU
+- Chaque affirmation garde sa source : un système ou un rôle, jamais un nom. Seule la dernière affirmation d'une source compte.
+- Deux sources en désaccord bloquent le plan. Le code ne choisit pas et ne fait pas de moyenne : une source se corrige, ou une
+  personne retient **une des valeurs citées** en donnant une preuve. Une nouvelle valeur rouvre l'arbitrage.
+- Pas de plan sans contribution humaine consentie, même si les systèmes suffisent : c'est l'exigence du produit.
+- Les quantités sont recalculées par le code à partir des faits ; les étapes vides sont omises. Un fournisseur qui livre après
+  l'échéance est écarté.
+- Ajouts à la machine d'état de la passation : retour à `CLARIFY` si la demande change avant l'exécution, sortie de `BLOCKED`
+  quand une information arrive.
+- Limite : le rôle de la personne n'est pas encore authentifié (F02), et la preuve est un texte libre.
+
 ## Écarts entre documents
 | Sujet | Écart | Résolution |
 |---|---|---|

@@ -30,10 +30,12 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 - [ ] P1 Accès par code et rôle (F02)
 
 ## S2 — 5-9 janv. → G2 : mission, 2 sources, conflit traité
-- [ ] P0 Extraction JSON typée, reformulation confirmée (F03)
-- [ ] P0 Machine d'état durable et plan DAG (F07) → transitions interdites refusées
-- [ ] P0 `stock.read`, `participant.request_input`, consentement (F05)
-- [ ] P0 Contradictions et lacunes avec provenance → L03, L04
+- [ ] P0 Extraction JSON typée par le LLM, reformulation à voix haute (F03)
+- [ ] P0 Relier le moteur de mission à la conversation téléphonique
+- [x] P0 Machine d'état durable et plan DAG (F07) → transitions interdites refusées
+- [x] P0 `stock.read` sur données fictives ; contributions avec consentement (F05)
+- [ ] P0 `participant.request_input` : le responsable rejoint la mission par téléphone (ADR-04)
+- [x] P0 Contradictions et lacunes avec provenance → L03, L04 en simulation
 - [ ] P1 Appel sortant vers contact consentant (F06)
 
 ## S3 — 10-14 janv. → G3 : A1 réel, écrit et relu

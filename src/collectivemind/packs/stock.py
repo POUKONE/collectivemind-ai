@@ -1,0 +1,138 @@
+"""Stock replenishment: the only place that knows about SKUs, sites and suppliers."""
+
+import json
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from collectivemind.missions.model import Claim, Conflict, Knowledge, MissionError
+
+UNITS = {"bag": "bag", "bags": "bag", "sac": "bag", "sacs": "bag"}
+SITES = ("LAB-A", "LAB-B")
+SUPPLIER = "LAB-F01"
+
+
+class StockContract(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    sku: str | None = Field(default=None, min_length=1, max_length=64)
+    quantity: int | None = Field(default=None, gt=0, le=100_000, strict=True)
+    unit: str | None = None
+    site: str | None = None
+    deadline_hours: int | None = Field(default=None, gt=0, le=8760, strict=True)
+
+    @field_validator("sku", "site")
+    @classmethod
+    def _upper(cls, v: str | None) -> str | None:
+        return v.upper() if v else v
+
+    @field_validator("site")
+    @classmethod
+    def _known_site(cls, v: str | None) -> str | None:
+        if v is not None and v not in SITES:
+            raise ValueError(f"unknown site, expected one of {SITES}")
+        return v
+
+    @field_validator("unit")
+    @classmethod
+    def _known_unit(cls, v: str | None) -> str | None:
+        if v is None:
+            return v
+        if v.lower() not in UNITS:
+            raise ValueError("unknown unit")
+        return UNITS[v.lower()]
+
+
+class StockPack:
+    domain = "stock"
+    contract_model = StockContract
+    questions = {
+        "sku": "Which item do you need?",
+        "quantity": "How many do you need?",
+        "unit": "In which unit?",
+        "site": "Which site should receive it?",
+        "deadline_hours": "In how many hours do you need it?",
+    }
+
+    @staticmethod
+    def stock(site: str, sku: str) -> str:
+        return f"stock/{site}/{sku}"
+
+    @staticmethod
+    def supply(sku: str) -> str:
+        return f"supplier/{SUPPLIER}/{sku}"
+
+    @staticmethod
+    def lead_time(sku: str) -> str:
+        return f"lead_time/{SUPPLIER}/{sku}"
+
+    def required(self, contract: dict) -> dict[str, str]:
+        """Every fact the plan needs, with its unit."""
+        sku, unit = contract["sku"], contract["unit"]
+        return {
+            **{self.stock(site, sku): unit for site in SITES},
+            self.supply(sku): unit,
+            self.lead_time(sku): "hour",
+        }
+
+    def missing_fact(self, subject: str) -> str:
+        kind, place, sku = subject.split("/", 2)
+        what = {"stock": f"the stock of {sku} at {place}", "supplier": f"what {place} can supply of {sku}"}
+        return f"I still need {what.get(kind, f'the delivery time of {place} for {sku}')}."
+
+    def human_check(self, contract: dict, known: Knowledge) -> str:
+        site = max(SITES, key=lambda s: known.facts[self.stock(s, contract["sku"])])
+        return f"Can the stock manager confirm the stock of {contract['sku']} at {site}?"
+
+    def conflict_question(self, conflict: Conflict) -> str:
+        kind, place, sku = conflict.subject.split("/", 2)
+        said = " and ".join(f"{c.source} says {c.value}" for c in conflict.claims)
+        about = {"stock": "stock", "supplier": "supply"}.get(kind, "delivery time")
+        return f"The sources disagree on the {about} of {sku} at {place}: {said}. Can someone check?"
+
+    def plan(self, contract: dict, facts: dict[str, int]) -> dict:
+        """Recomputed from current facts every time. Steps with nothing to do are left out."""
+        sku, need = contract["sku"], contract["quantity"]
+        left, steps = need, []
+        for site in sorted(SITES, key=lambda s: s != contract["site"]):  # what is already on site first
+            if quantity := min(left, facts[self.stock(site, sku)]):
+                steps.append(self._step(f"reserve_{site}", "stock.reserve", [], site=site, sku=sku, quantity=quantity))
+                left -= quantity
+        on_time = facts[self.lead_time(sku)] <= contract["deadline_hours"]
+        if on_time and (quantity := min(left, facts[self.supply(sku)])):
+            steps.append(
+                self._step(
+                    "order", "purchase.create_test_order", [s["id"] for s in steps],
+                    supplier=SUPPLIER, sku=sku, quantity=quantity,
+                )
+            )
+            left -= quantity
+        if steps:
+            steps.append(self._step("verify", "action.verify", [s["id"] for s in steps], approval=False))
+        return {"steps": steps, "requested": need, "shortfall": left, "supplier_on_time": on_time}
+
+    @staticmethod
+    def _step(id: str, tool_key: str, deps: list[str], approval: bool = True, **input) -> dict:
+        return {"id": id, "tool_key": tool_key, "deps": deps, "requires_approval": approval, "input": input}
+
+
+class FixtureStock:
+    """`stock.read` over a synthetic snapshot. A lab mock, not an ERP integration."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def read(self, contract: dict) -> list[Claim]:
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        sku = contract["sku"]
+        if data["request"]["sku"] != sku:
+            return []
+        unit = UNITS[data["request"]["unit"]]
+        supplier = data["supplier"]
+        if supplier["id"] != SUPPLIER:
+            raise MissionError("unexpected supplier in fixture")
+        return [
+            *(Claim(StockPack.stock(s, sku), n, unit, "stock system") for s, n in data["stock"].items()),
+            Claim(StockPack.supply(sku), supplier["available"], unit, "supplier system"),
+            Claim(StockPack.lead_time(sku), supplier["lead_time_hours"], "hour", "supplier system"),
+        ]
