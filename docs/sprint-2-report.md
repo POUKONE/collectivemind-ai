@@ -29,4 +29,4 @@ sont écrites d'avance** : demande, avis contraire du responsable, puis rappel d
 ## Non vérifié, non fait
 - Vrai modèle essayé par écrit seulement, le 31 décembre : 16 scénarios sur 21 au dernier essai, surtout des réponses trop longues. Consentement demandé 6 fois sur 6. Détails : `docs/llm-trial.md`.
 - Aucun appel réel.
-- Aucune réservation ni commande n'est exécutée : le plan s'arrête à « en attente d'approbation » (Sprint 3).
+- Exécution du plan : voir `docs/sprint-3-report.md`.

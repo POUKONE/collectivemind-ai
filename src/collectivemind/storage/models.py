@@ -112,3 +112,49 @@ class ResolutionRow(Base):
     value: Mapped[int] = mapped_column(Integer)
     decided_by: Mapped[str] = mapped_column(String(64))
     evidence: Mapped[str] = mapped_column(Text)
+
+
+class ApprovalRow(Base):
+    """One decision on one exact plan. Never edited."""
+
+    __tablename__ = "approvals"
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    mission_id: Mapped[str] = mapped_column(ForeignKey("missions.id", ondelete="CASCADE"), index=True)
+    plan_hash: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(64))
+    call_sid: Mapped[str] = mapped_column(String(64))
+    approved: Mapped[bool]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ActionRow(Base):
+    """What we tried to change elsewhere. Written before the attempt, so that a crash leaves a trace."""
+
+    __tablename__ = "actions"
+
+    key: Mapped[str] = mapped_column(String(160), primary_key=True)  # idempotency key, sent with the change
+    mission_id: Mapped[str] = mapped_column(ForeignKey("missions.id", ondelete="CASCADE"), index=True)
+    step_id: Mapped[str] = mapped_column(String(64))
+    tool: Mapped[str] = mapped_column(String(80))  # key@version
+    input: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(16))
+    external_ref: Mapped[str | None] = mapped_column(String(64))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LabDocument(Base):
+    """Belongs to the fictional business system (adapters/ledger.py). Missions never read it directly."""
+
+    __tablename__ = "lab_documents"
+
+    key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    ref: Mapped[str] = mapped_column(String(64), unique=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    place: Mapped[str] = mapped_column(String(64))
+    sku: Mapped[str] = mapped_column(String(64))
+    quantity: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

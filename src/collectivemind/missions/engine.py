@@ -1,5 +1,7 @@
 """Durable mission engine. The model may propose; every rule and transition is decided here."""
 
+import hashlib
+import json
 import logging
 import secrets
 from dataclasses import dataclass, field
@@ -10,12 +12,13 @@ from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
 
 from collectivemind.missions.model import TRANSITIONS, Claim, Knowledge, MissionError, Status, reconcile
-from collectivemind.storage.models import ClaimRow, Event, Invite, Mission, Participant, ResolutionRow
+from collectivemind.storage.models import ActionRow, ClaimRow, Event, Invite, Mission, Participant, ResolutionRow
 
 log = logging.getLogger(__name__)
 
 REQUESTER = "requester"
 MAX_JOIN_ATTEMPTS = 3  # per call; the daily call cap bounds the rest
+OVER = {Status.COMPLETED, Status.PARTIAL, Status.FAILED}
 OPEN = {Status.PLANNING, Status.COLLECTING, Status.WAIT_APPROVAL, Status.BLOCKED}
 
 
@@ -27,6 +30,8 @@ class Review:
     questions: list[str] = field(default_factory=list)
     plan: dict | None = None
     request: dict = field(default_factory=dict)
+    plan_hash: str | None = None  # only while the plan can be approved
+    actions: dict[str, str] | None = None  # step id -> status, once execution is over
 
 
 @dataclass(frozen=True)
@@ -39,7 +44,15 @@ class Link:
     changed_turn: int
 
 
+def plan_hash(m: Mission) -> str:
+    """Identifies one exact plan for one exact request. An approval is worth nothing for any other."""
+    content = {"mission": m.id, "version": m.plan_version, "request": m.contract, "plan": m.plan}
+    return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
+
+
 class MissionEngine:
+    can_execute = False  # planning only: see execution.py
+
     def __init__(self, engine: Engine, pack, source):
         self.db = engine
         self.pack = pack
@@ -83,7 +96,7 @@ class MissionEngine:
                 s.commit()
                 raise MissionError("unknown code")
             m = self._get(s, invite.mission_id)
-            if not TRANSITIONS[Status(m.status)]:
+            if m.status in OVER and invite.role != REQUESTER:  # the requester may call back to hear the result
                 raise MissionError("this mission is over")
             link = Link(m.id, invite.role, invite.role == REQUESTER, turn)
             s.add(Participant(call_sid=call_sid, mission_id=m.id, role=link.role, consent=link.consent, changed_turn=turn))
@@ -235,7 +248,7 @@ class MissionEngine:
             why = s.scalars(blocked.order_by(Event.id.desc()).limit(1)).one()
             return Review(Status.BLOCKED, [why["reason"]], request=m.contract)
         if m.status not in (Status.PLANNING, Status.COLLECTING):
-            return Review(Status(m.status), plan=m.plan, request=m.contract)
+            return self._settled(s, m)
         s.flush()
         known = self._knowledge(s, m)
         required = self.pack.required(m.contract)
@@ -256,7 +269,17 @@ class MissionEngine:
         m.plan, m.plan_version = plan, m.plan_version + 1
         self._event(s, m, "plan_proposed", {"version": m.plan_version, "plan": plan})
         self._move(s, m, Status.WAIT_APPROVAL)
-        return Review(Status.WAIT_APPROVAL, plan=plan, request=m.contract)
+        return self._settled(s, m)
+
+    @staticmethod
+    def _settled(s: Session, m: Mission) -> Review:
+        """A plan exists: waiting, running or finished."""
+        rows = s.scalars(select(ActionRow).where(ActionRow.mission_id == m.id)) if m.status in OVER else None
+        return Review(
+            Status(m.status), plan=m.plan, request=m.contract,
+            plan_hash=plan_hash(m) if m.status == Status.WAIT_APPROVAL else None,
+            actions=None if rows is None else {r.step_id: r.status for r in rows},
+        )
 
     def _knowledge(self, s: Session, m: Mission) -> Knowledge:
         required = self.pack.required(m.contract)  # claims about a previous version of the request do not count

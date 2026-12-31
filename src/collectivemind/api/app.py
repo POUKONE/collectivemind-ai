@@ -7,13 +7,26 @@ from fastapi import FastAPI, HTTPException, Request, Response, WebSocket
 from twilio.request_validator import RequestValidator
 from twilio.twiml.voice_response import Connect, VoiceResponse
 
-from collectivemind.config import Settings
+from collectivemind.adapters.ledger import LabLedger
+from collectivemind.config import LabMode, Settings
 from collectivemind.llm.base import LLMProvider
 from collectivemind.llm.factory import build_llm
 from collectivemind.missions.engine import MissionEngine
-from collectivemind.packs.stock import FixtureStock, StockPack
+from collectivemind.missions.execution import ActingEngine
+from collectivemind.packs.stock import StockPack
 from collectivemind.storage.store import Store
+from collectivemind.tools.registry import build_registry
 from collectivemind.voice.session import GREETING, VoiceSession
+
+
+def build_missions(settings: Settings, store: Store) -> MissionEngine:
+    """In dry_run, the code able to change anything is not even there."""
+    ledger = LabLedger(store.engine, settings.stock_fixture)
+    if settings.lab_mode is not LabMode.LAB_WRITE:
+        return MissionEngine(store.engine, StockPack(), ledger)
+    settings.check_write(ledger.url)  # a missing allowlist must stop the start, not the first approval
+    tools = build_registry(ledger, settings.check_write)
+    return ActingEngine(store.engine, StockPack(), ledger, tools, settings.max_tool_retries)
 
 
 def create_app(settings: Settings | None = None, llm: LLMProvider | None = None) -> FastAPI:
@@ -26,12 +39,14 @@ def create_app(settings: Settings | None = None, llm: LLMProvider | None = None)
         else None
     )
 
-    missions = MissionEngine(store.engine, StockPack(), FixtureStock(settings.stock_fixture)) if store else None
+    missions = build_missions(settings, store) if store else None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         if store:
             await asyncio.to_thread(store.purge_stale_turns)
+            if missions.can_execute:
+                await asyncio.to_thread(missions.resume_all)
         yield
         if store:
             store.engine.dispose()

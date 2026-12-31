@@ -14,6 +14,14 @@ SITES = ("LAB-A", "LAB-B")
 SUPPLIER = "LAB-F01"
 
 
+def count(n: int, unit: str) -> str:
+    return f"{n} {unit}" + ("s" if n > 1 else "")
+
+
+def spoken(site: str) -> str:
+    return site.replace("-", " ").title()
+
+
 class StockContract(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -60,6 +68,7 @@ class StockContract(BaseModel):
 class StockPack:
     domain = "stock"
     roles = ("stock manager",)  # who can be invited, besides the requester
+    approver = "stock manager"
     catalog = {"SKU-CIM-01": "bag of cement"}
     contract_model = StockContract
     questions = {
@@ -136,24 +145,46 @@ class StockPack:
         return {"steps": steps, "requested": need, "shortfall": left, "supplier_on_time": on_time}
 
     @staticmethod
+    def say_result(contract: dict, plan: dict, actions: dict[str, str]) -> str:
+        """What was really done, step by step. Only what was read back counts."""
+        unit, missing, said = contract["unit"], contract["quantity"], []
+        for step in plan["steps"]:
+            what = step["input"]
+            if step["tool_key"] == "stock.reserve":
+                name = f"the reservation of {count(what['quantity'], unit)} at {spoken(what['site'])}"
+            elif step["tool_key"] == "purchase.create_test_order":
+                name = f"the test order of {count(what['quantity'], unit)} from the supplier"
+            else:
+                continue
+            match actions.get(step["id"]):
+                case "VERIFIED":
+                    missing -= what["quantity"]
+                    said.append(f"{name} is recorded and checked.")
+                case "FAILED":
+                    said.append(f"{name} failed.")
+                case None:
+                    said.append(f"{name} was not attempted.")
+                case _:
+                    said.append(f"{name} could not be confirmed: someone must check before asking again.")
+        if missing:
+            said.append(f"{count(missing, unit)} still missing.")
+        return " ".join(["In the test system:", *(x[0].upper() + x[1:] for x in said)])
+
+    @staticmethod
     def say_plan(contract: dict, plan: dict) -> str:
         """The whole plan in spoken words, so that the model has no step or shortfall to forget."""
         unit = contract["unit"]
-
-        def count(n: int) -> str:
-            return f"{n} {unit}" + ("s" if n > 1 else "")
-
         parts = []
         for step in plan["steps"]:
             what = step["input"]
             if step["tool_key"] == "stock.reserve":
-                parts.append(f"reserve {count(what['quantity'])} at {what['site'].replace('-', ' ').title()}")
+                parts.append(f"reserve {count(what['quantity'], unit)} at {spoken(what['site'])}")
             elif step["tool_key"] == "purchase.create_test_order":
-                parts.append(f"order {count(what['quantity'])} from the supplier")
+                parts.append(f"order {count(what['quantity'], unit)} from the supplier")
         said = [f"The proposal is to {' and '.join(parts)}." if parts else "No stock can be proposed."]
         if left := plan["shortfall"]:
             late = "" if plan["supplier_on_time"] else ", and the supplier cannot deliver in time"
-            said.append(f"{count(left)} would still be missing{late}.")
+            said.append(f"{count(left, unit)} would still be missing{late}.")
         return " ".join([*said, "Nothing is approved, reserved or ordered yet."])
 
     @staticmethod

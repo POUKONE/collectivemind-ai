@@ -36,6 +36,8 @@ Les documents prévoient ERPNext. En local, il faut Docker. Options :
 (c) petit service de stock persistant écrit par nous, à présenter honnêtement comme système de test.
 Proposition : (b), avec repli (c) si l'instance n'est pas prête le 9 janvier.
 
+Le 31 décembre, (c) existe et suffit aux tests : `lab-ledger` (ADR-16). ERPNext reste à décider.
+
 ## ADR-08 — LLM : Claude Haiku 5.5, à confirmer par la mesure — RETENU (accord du porteur, 30 déc.)
 Prix officiels par million de tokens, lus le 30/12/2026. Coût par appel de 3 min : hypothèse de 24 requêtes, 72 000 tokens
 d'entrée et 3 600 de sortie, sans cache ni tokens de raisonnement.
@@ -122,6 +124,15 @@ Source : note « POC d'architecture hybride » du porteur, 30 décembre. Elle pr
   l'idée est abandonnée et le rejet documenté. Aucune dépendance ajoutée à partir du S5.
 - Repris de la note sans revérification : version et prérequis d'OpenClaw, comportement de Lobster, 9 tests du POC. Le script
   compagnon n'a pas été fourni ; ces tests ne portent pas sur un OpenClaw réel.
+
+## ADR-16 — Approbation et exécution vérifiée — RETENU, approbateur à confirmer
+- **Approbateur : responsable stock**, d'après la passation (« responsable stock/approbateur »). Un seul réglage : `StockPack.approver`.
+- Une approbation vaut pour un plan exact, 15 minutes. Le responsable doit avoir consenti et avoir repris la parole après que le
+  plan a été présenté. Un refus bloque la mission jusqu'à une nouvelle information.
+- Ordre : journaliser, écrire avec une clé unique, relire. Seule la relecture vaut succès.
+- Sans réponse claire : chercher par clé avant de renvoyer la même clé, deux fois au plus. Le doute est annoncé comme un doute.
+- Le premier échec arrête les étapes suivantes. Pas d'annulation automatique de ce qui est déjà fait : c'est annoncé.
+- `lab_write` sans hôte autorisé empêche le démarrage. En `dry_run`, le moteur d'exécution n'est pas chargé.
 
 ## Écarts entre documents
 | Sujet | Écart | Résolution |

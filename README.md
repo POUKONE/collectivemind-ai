@@ -3,13 +3,15 @@
 A real-time phone agent that solves a first mission with several human and digital sources, turns that
 experience into a validated workflow, then reuses it to solve a second mission faster.
 
-**Status: Sprint 1 in progress.** Implemented: signed Twilio webhooks, Conversation Relay loop (streaming,
+**Status: no real phone call yet.** Approval and verified execution work in simulation, against a fictional ledger
+([Sprint 3](docs/sprint-3-report.md)). Implemented: signed Twilio webhooks, Conversation Relay loop (streaming,
 interruptions, silence, resume after a dropped connection), event journal, daily budget guard, and a
 swappable LLM provider (scripted stub or Claude). The conversation drives a durable mission engine (synthetic stock data,
 sourced claims, contradictions, computed plan): the model asks through tools, deterministic code decides. A stock
 manager joins the mission from another call with a six-digit code.
-Not implemented yet: business actions, workflows.
-Everything so far is tested with simulated messages: no real phone call or real LLM request has been made.
+Not implemented yet: a real test ERP, reusable workflows.
+The voice loop is tested with simulated messages only. The real model has been tried on typed sentences, before approval
+existed ([results](docs/llm-trial.md)).
 
 ## Run (Python 3.12)
 

@@ -11,7 +11,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from collectivemind.llm.base import Tool, ToolResult
 from collectivemind.missions.engine import REQUESTER, Link, MissionEngine, Review
-from collectivemind.missions.model import MissionError
+from collectivemind.missions.execution import RUNNING, PlanChanged
+from collectivemind.missions.model import MissionError, Status
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +31,10 @@ class JoinArgs(Args):
 
 class ConsentArgs(Args):
     agreed: bool = Field(strict=True)
+
+
+class DecideArgs(Args):
+    approved: bool = Field(strict=True)
 
 
 class ReportArgs(Args):
@@ -51,6 +56,7 @@ DESCRIPTIONS = {
     "check_systems": "Read the stock and supplier systems again.",
     "join_mission": "The caller has a six-digit code for an existing mission.",
     "record_consent": "The caller has just answered whether their information may be recorded under their role.",
+    "decide_plan": "The caller has just clearly approved or refused the plan you read to them in full.",
     "report_fact": "Record a figure the caller states from their own knowledge.",
     "settle_conflict": "The caller has checked a disputed figure and tells which of the known values is right.",
 }
@@ -69,6 +75,7 @@ class MissionDesk:
         self.call_sid = call_sid
         self.turn = 0
         self.running: asyncio.Task | None = None
+        self.shown: tuple[str | None, int] = (None, 0)  # the plan this caller was given, and at which turn
         self.args = {
             "update_request": self.pack.contract_model,
             "confirm_request": NoArgs,
@@ -77,6 +84,7 @@ class MissionDesk:
             "record_consent": ConsentArgs,
             "report_fact": ReportArgs,
             "settle_conflict": SettleArgs,
+            "decide_plan": DecideArgs,
         }
 
     async def look(self) -> tuple[str, list[Tool]]:
@@ -99,8 +107,17 @@ class MissionDesk:
         link = self.engine.link(self.call_sid)
         if link is None:
             return self._dump({"mission": None, "catalog": self.pack.catalog}), OUTSIDER
+        review = self.engine.review(link.mission_id)
+        names = self._tools(link)
+        if review.status != Status.WAIT_APPROVAL:
+            names = tuple(n for n in names if n != "decide_plan")
+        return self._state(link, review), names
+
+    def _tools(self, link: Link | None) -> tuple[str, ...]:
+        if link is None:
+            return OUTSIDER
         names = REQUESTER_TOOLS if link.role == REQUESTER else CONTRIBUTOR_TOOLS
-        return self._state(link, self.engine.review(link.mission_id)), names
+        return (*names, "decide_plan") if self.engine.can_execute and link.role == self.pack.approver else names
 
     def _state(self, link: Link, r: Review) -> str:
         if not link.consent:  # nothing else to ask or tell yet, so the model cannot skip the question
@@ -111,8 +128,18 @@ class MissionDesk:
             "status": r.status,
             "request": r.request,
             "open_questions": r.questions,
-            "plan_to_say": r.plan and self.pack.say_plan(r.request, r.plan),
+            "plan_to_say": self.pack.say_plan(r.request, r.plan) if r.plan and r.status == Status.WAIT_APPROVAL else None,
         }
+        if r.plan_hash and self.engine.can_execute:
+            if r.plan_hash != self.shown[0]:
+                self.shown = (r.plan_hash, self.turn)
+            state["approval_by"] = self.pack.approver
+            if link.role == self.pack.approver:
+                state["open_questions"] = ["Do you approve this plan, yes or no?"]
+        if r.status in RUNNING:
+            state["open_questions"] = ["The work is not finished or not checked yet. Ask the caller to call back later."]
+        if r.actions is not None:
+            state["result_to_say"] = self.pack.say_result(r.request, r.plan, r.actions)
         if link.role == REQUESTER:
             state["codes"] = {r: " ".join(c) for r, c in self.engine.codes(link.mission_id).items()}  # as spoken
         else:
@@ -130,8 +157,7 @@ class MissionDesk:
         start = time.monotonic()
         try:
             link = self.engine.link(self.call_sid)
-            allowed = OUTSIDER if link is None else REQUESTER_TOOLS if link.role == REQUESTER else CONTRIBUTOR_TOOLS
-            if name not in allowed:
+            if name not in self._tools(link):
                 raise MissionError("this caller cannot do that")
             result = ToolResult(getattr(self, f"_{name}")(link, self.args[name].model_validate(args)))
         except ValidationError as e:
@@ -173,6 +199,8 @@ class MissionDesk:
         return self._state(link, self.engine.read_systems(link.mission_id))
 
     def _check_systems(self, link: Link, _: NoArgs) -> str:
+        if self.engine.can_execute and self.engine.review(link.mission_id).status in RUNNING:
+            return self._state(link, self.engine.run(link.mission_id))  # finish what an outage left open
         return self._state(link, self.engine.read_systems(link.mission_id))
 
     def _join_mission(self, _: None, args: JoinArgs) -> str:
@@ -204,3 +232,16 @@ class MissionDesk:
         return self._state(
             link, self.engine.resolve(link.mission_id, args.subject, args.value, link.role, args.evidence)
         )
+
+    def _decide_plan(self, link: Link, args: DecideArgs) -> str:
+        if not link.consent:
+            raise MissionError("the participant has not consented")
+        plan, turn = self.shown
+        if plan is None or self.turn <= turn:
+            raise MissionError("say plan_to_say in full, ask for a yes or no, and wait for the caller's reply")
+        self._answered(link)
+        try:
+            review = self.engine.decide(link.mission_id, link.role, self.call_sid, args.approved, plan)
+        except PlanChanged as e:
+            raise MissionError(f"{e}. Nothing was reserved or ordered. New state: {self._look()[0]}") from None
+        return self._state(link, review)

@@ -52,10 +52,12 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 
 ## S3 — 10-14 janv. → G3 : A1 réel, écrit et relu
 - [ ] P0 Connecteur du système métier de test (ADR-07)
-- [ ] P0 Registre d'outils, contrat `dry_run/execute/verify`, reçus
-- [ ] P0 **Porteur** : qui approuve le plan ? La passation cite un « responsable stock/approbateur »
-- [ ] P0 Approbation liée au hash du plan, expiration (F08) → L05
-- [ ] P0 Idempotence et réconciliation après timeout (F09) → L06, L07
+- [x] P0 Registre d'outils, contrat `dry_run/execute/verify`, reçus → en simulation, `docs/sprint-3-report.md`
+- [ ] P0 **Porteur** : confirmer le responsable stock comme approbateur (ADR-16)
+- [x] P0 Approbation liée au hash du plan, expiration (F08) → L05 en simulation
+- [x] P0 Idempotence et réconciliation après timeout (F09) → L06, L07, L12 en simulation
+- [ ] P0 Approbation et résultat avec le vrai modèle, par écrit
+- [ ] P0 Remise à zéro du stock fictif, sinon les juges trouvent 0 sac
 - [ ] P0 A1 de bout en bout au téléphone → L01
 
 ## S4 — 15-19 janv. → G4 : cycle de capitalisation complet

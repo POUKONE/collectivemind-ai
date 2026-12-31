@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     max_call_seconds: int = Field(default=180, gt=0, le=600)
     max_calls_per_day: int = Field(default=50, ge=0)
     max_minutes_per_day: int = Field(default=60, ge=0)
+    max_tool_retries: int = Field(default=2, ge=0, le=5)
     silence_seconds: float = Field(default=10, gt=0)
 
     @field_validator("public_base_url")

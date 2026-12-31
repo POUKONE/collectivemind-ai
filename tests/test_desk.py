@@ -292,3 +292,82 @@ def test_a_refused_tool_leaves_the_call_alive(phone, query):
     result = claude.requests[-1]["messages"][-1]["content"][0]
     assert result["is_error"] and re.search("cannot do that", result["content"])
     assert query("SELECT count(*) FROM missions") == [(0,)]
+
+
+# --- approval by voice --------------------------------------------------------------------------
+
+WRITE = {"lab_mode": "lab_write", "write_host_allowlist": "lab-ledger"}
+DONE = (
+    "In the test system: The reservation of 80 bags at Lab B is recorded and checked. "
+    "The test order of 80 bags from the supplier is recorded and checked. 40 bags still missing."
+)
+
+
+@pytest.fixture
+def acting_phone(db_url):
+    claude = ScriptedClaude()
+    http = anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(claude))
+    line = Line(
+        db_url, ClaudeLLM("test-key", "claude-haiku-5-5", http), stock_fixture=FIXTURES / "stock_a1.json", **WRITE
+    )
+    with line.http:
+        yield line, claude
+
+
+def tool_names(claude):
+    return {t["name"] for t in claude.requests[-1]["tools"]}
+
+
+@pytest.mark.parametrize("yes", [True, False])
+def test_three_calls_from_request_to_checked_result(acting_phone, query, yes):
+    line, claude = acting_phone
+    with line.dial() as ws:
+        exchange(ws, claude, "200 bags to Lab A by tomorrow", ("update_request", FULL), "Right?")
+        exchange(ws, claude, "Yes", ("confirm_request", {}), "I need the stock manager.")
+        codes = claude.last_result()["codes"]
+        assert "decide_plan" not in tool_names(claude)
+
+    line.sid = "CA2"
+    with line.dial() as ws:
+        exchange(ws, claude, "My code", ("join_mission", {"code": codes["stock manager"]}), "May I record this?")
+        exchange(ws, claude, "Yes, there are 80", ("record_consent", {"agreed": True}), ("report_fact", {"subject": STOCK_B, "value": 80, "unit": "bags"}), "The system says 120.")
+        settle = ("settle_conflict", {"subject": STOCK_B, "value": 80, "evidence": "counted"})
+        # The model tries to approve in the same breath: refused, the caller has not heard the plan.
+        exchange(ws, claude, "Counted, 80", settle, ("decide_plan", {"approved": True}), PLAN + " Do you approve?")
+        assert query("SELECT count(*) FROM lab_documents") == [(0,)]
+        exchange(ws, claude, "Yes" if yes else "No", ("decide_plan", {"approved": yes}), "Noted.")
+        result = claude.last_result()
+        assert "decide_plan" in tool_names(claude)
+
+    line.sid = "CA3"
+    with line.dial() as ws:
+        exchange(ws, claude, "I am back", ("join_mission", {"code": codes["requester"]}), "Here is the result.")
+        heard = claude.last_result()
+
+    if yes:
+        assert result["result_to_say"] == heard["result_to_say"] == DONE and heard["plan_to_say"] is None
+        assert query("SELECT status FROM missions") == [("PARTIAL",)]
+        assert query("SELECT count(*), sum(quantity) FROM lab_documents") == [(2, 160)]
+        assert query("SELECT count(*) FROM approvals WHERE call_sid = 'CA2' AND approved") == [(1,)]
+    else:
+        assert "refused the plan" in heard["open_questions"][0]
+        assert query("SELECT count(*) FROM lab_documents") == [(0,)]
+
+
+def test_the_requester_cannot_approve_and_learns_who_can(acting_phone, query):
+    line, claude = acting_phone
+    with line.dial() as ws:
+        exchange(ws, claude, "200 bags", ("update_request", FULL), "Right?")
+        exchange(ws, claude, "Yes", ("confirm_request", {}), "I need the stock manager.")
+        exchange(ws, claude, "I approve", ("decide_plan", {"approved": True}), "You cannot.")
+        assert "cannot do that" in claude.requests[-1]["messages"][-1]["content"][0]["content"]
+    assert query("SELECT count(*) FROM approvals") == [(0,)]
+
+
+def test_without_write_permission_nobody_is_offered_an_approval(waiting):
+    m = manager_of(waiting).speaks()
+    m.ok("record_consent", agreed=True)
+    m.ok("report_fact", subject=STOCK_B, value=120, unit="bags")
+    state, tools = m.speaks().sees()
+    assert state["status"] == "WAIT_APPROVAL" and "approval_by" not in state and "decide_plan" not in tools
+    m.refused("decide_plan", "cannot do that", approved=True)
