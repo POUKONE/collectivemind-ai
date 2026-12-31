@@ -4,6 +4,8 @@ Coût indicatif : Conversation Relay 0,07 $/min + entrant US 0,0085 $/min, soit 
 plus 1,15 $/mois pour le numéro. Hors LLM, hébergement et opérateur de l'appelant.
 Source : page de tarifs Twilio US, lue le 29/12/2026.
 
+Payer ou attendre le crédit, et détail des étapes 1 à 4 : `docs/twilio-decision.md`.
+
 ## Porteur (console Twilio)
 1. Passer le compte en payant et fixer une alerte de consommation.
 2. Accepter l'addendum « Predictive and Generative AI/ML Features » (réglages Voice).

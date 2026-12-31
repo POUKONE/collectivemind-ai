@@ -10,7 +10,8 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 - [x] P0 ADR, backlog, écarts entre documents
 - [x] P0 **Porteur** : inscription au concours (déclarée le 30 déc.)
 - [ ] P0 **Porteur** : lecture du règlement, admissibilité
-- [x] P0 **Porteur** : compte Twilio créé, crédits du hackathon demandés (en attente au 30 déc.)
+- [x] P0 **Porteur** : compte Twilio créé, crédits du hackathon demandés (en attente au 31 déc.)
+- [ ] P0 **Porteur** : le 2 janv., payer ou attendre le crédit → `docs/twilio-decision.md`
 - [ ] P0 **Porteur** : compte Twilio sorti du mode essai, addendum IA, numéro, plafond de dépense
 - [x] P0 **Porteur** : LLM et hébergeur validés (ADR-08, ADR-09)
 - [ ] P0 **Porteur** : créer les comptes console Claude et Render
