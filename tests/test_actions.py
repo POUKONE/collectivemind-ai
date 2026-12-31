@@ -325,3 +325,39 @@ def test_one_key_means_one_document(shop, documents):
     with pytest.raises(ActionRefused):
         x.ledger.write("k", "reservation", "LAB-B", "SKU-CIM-01", 6)
     assert documents() == [("reservation", "LAB-B", 5)]
+
+
+# --- the fictional stock can be filled again ----------------------------------------------------
+
+
+def test_reset_needs_permission_and_no_running_mission(shop, documents, db_url, capsys, monkeypatch):
+    from collectivemind.adapters.ledger import main
+
+    x = shop()
+    def reset(**kw):
+        return main(["--reset"], Settings(_env_file=None, database_url=db_url, stock_fixture=x.ledger.path, **kw))
+
+    id, hash = x.planned()
+    with monkeypatch.context() as m:
+        m.setattr(x.engine, "_verify", lambda _: None)  # written, not read back yet
+        x.approve(id, hash)
+    assert reset() == 1 and reset(**WRITE) == 1 and documents() == A1
+    x.engine.run(id)
+    assert reset(**WRITE) == 0 and documents() == []
+    assert x.ledger.available("reservation", "LAB-B", "SKU-CIM-01") == 120
+    assert "2 fictional documents deleted" in capsys.readouterr().out
+
+
+def test_the_stock_can_come_back_by_itself(shop, documents):
+    from sqlalchemy import update
+
+    from collectivemind.storage.models import LabDocument
+
+    x = shop()
+    x.ledger.refill = timedelta(minutes=30)
+    x.approve(*x.planned())
+    left = lambda: x.ledger.available("reservation", "LAB-B", "SKU-CIM-01")  # noqa: E731
+    assert left() == 0
+    with x.store.engine.begin() as c:
+        c.execute(update(LabDocument).values(created_at=now() - timedelta(minutes=31)))
+    assert left() == 120 and documents() == A1

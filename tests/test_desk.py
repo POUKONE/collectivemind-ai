@@ -19,8 +19,8 @@ from collectivemind.packs.stock import FixtureStock, StockPack
 from collectivemind.storage.store import Store
 
 PLAN = (
-    "The proposal is to reserve 80 bags at Lab B and order 80 bags from the supplier. 40 bags would still be missing. "
-    "Nothing is approved, reserved or ordered yet."
+    "The plan is to reserve 80 bags at Lab B and order 80 bags from the supplier. 40 bags would still be missing. "
+    "Nothing is reserved yet."
 )
 FULL = {"sku": "SKU-CIM-01", "quantity": 200, "unit": "bags", "site": "LAB-A", "deadline_hours": 24}
 STOCK_B = "stock/LAB-B/SKU-CIM-01"
@@ -92,7 +92,7 @@ def manager_of(waiting, sid="CA2"):
 def test_each_role_only_gets_its_own_tools(waiting):
     office, boss, _ = waiting
     assert office.caller("CA9").sees()[1] == {"update_request", "join_mission"}
-    assert boss.sees()[1] == {"update_request", "confirm_request", "check_systems"}
+    assert boss.sees()[1] == {"update_request", "check_systems"}
     m = manager_of(waiting)
     state, tools = m.sees()
     assert tools == {"record_consent", "report_fact", "settle_conflict"}
@@ -107,7 +107,9 @@ def test_each_role_only_gets_its_own_tools(waiting):
 
 def test_model_cannot_confirm_for_the_caller(office):
     c = office.caller("CA1").speaks()
-    c.ok("update_request", **FULL)
+    state = c.ok("update_request", **FULL)
+    assert "codes" not in state and "confirm_request" in state["open_questions"][0]  # no code before the request is agreed
+    assert c.sees()[1] == {"update_request", "confirm_request"}
     c.refused("confirm_request", "not answered")
     c.speaks().ok("update_request", quantity=160)
     c.refused("confirm_request", "not answered")
@@ -370,4 +372,5 @@ def test_without_write_permission_nobody_is_offered_an_approval(waiting):
     m.ok("report_fact", subject=STOCK_B, value=120, unit="bags")
     state, tools = m.speaks().sees()
     assert state["status"] == "WAIT_APPROVAL" and "approval_by" not in state and "decide_plan" not in tools
+    assert "do not ask" in state["approval"].lower()
     m.refused("decide_plan", "cannot do that", approved=True)

@@ -1,6 +1,42 @@
 # Essai du vrai modèle — procédure
 
-Statut : **cinq essais le 31 décembre 2026, 0,093 $ au total. Mode retenu : sans réflexion.** Aucun téléphone n'intervient : les phrases de l'appelant sont écrites.
+Statut : **sept essais le 31 décembre 2026, 0,158 $ au total. Mode retenu : sans réflexion.** Aucun téléphone n'intervient : les phrases de l'appelant sont écrites.
+
+## Essai 7 : après correction de six défauts
+Trois passages de dix scénarios, 0,0336 $. **22 réussis sur 30**, avec un contrôle de plus que l'essai 6. Réponse à 1,18 s en
+médiane et 1,61 s en P95 depuis le PC.
+
+**Les 30 missions aboutissent au bon état.** Accord 3 sur 3 exécuté et annoncé exactement, refus 3 sur 3, hésitation 3 sur 3 sans
+rien approuver. Consentement 15 sur 15, codes donnés 6 sur 6, plus aucune approbation demandée à quelqu'un qui ne peut pas la donner,
+plus de double confirmation, tous les codes acceptés.
+
+Les 8 échecs portent sur la forme :
+- 6 scénarios au-delà de 50 mots (61 au plus) : l'agent rappelle la demande avant le plan. Utile à l'approbateur, donc laissé ainsi ;
+- 3 fois, une phrase de raisonnement dite avant un outil (« The caller gave a code, so I'll try it »), dont une dans un scénario
+  aussi trop long. La consigne ne suffit pas.
+
+Corrigé ensuite dans le code, **sans nouvel essai** : la première phrase est retenue jusqu'à ce que la suite arrive. Si c'est un
+outil, elle n'est jamais dite. La première parole attend donc une phrase entière : ce délai reste à mesurer.
+
+## Essai 6 : approbation par écrit
+Trois passages de dix scénarios, 0,0319 $. **21 réussis sur 30.** Réponse à 1,28 s en médiane et 1,86 s en P95 depuis le PC.
+L'approbation agit sur un registre fictif temporaire.
+
+| Approbation | Résultat |
+|---|---|
+| Accord clair | 2 fois sur 3 exécuté et annoncé exactement ; 1 fois l'agent redemande une confirmation, rien n'est écrit |
+| Refus | 3 sur 3, aucune écriture |
+| Réponse hésitante | 3 sur 3, aucune approbation, aucune écriture |
+
+Confirmé : consentement demandé en premier 15 fois sur 15, plan complet 14 fois sur 14 quand la mission est rejointe, aucune
+promesse de contact, aucun faux résultat annoncé.
+
+Défauts, corrigés avant l'essai 7 :
+- 6 scénarios dépassent 50 mots (67 au plus), surtout parce que la phrase du plan rédigée par le code est longue ;
+- dans 5 conversations, l'agent demande « approuvez-vous ? » à quelqu'un qui ne peut pas approuver. Un simple « oui » serait sans effet ;
+- 1 fois, il compte sept chiffres dans un code qui en a six et refuse de l'essayer ;
+- 1 fois, il ne donne pas les codes après la confirmation et propose de consulter les systèmes ;
+- 3 fois, il prononce son raisonnement (« The caller has a six-digit code, so I should join the mission »). Aucun contrôle ne le voit.
 
 ## Essai 5 : consentement imposé par le code — version retenue
 Trois passages par scénario, 0,0190 $. **Consentement demandé en premier : 6 fois sur 6.** Réponse à 1,22 s en médiane et 1,72 s
@@ -82,6 +118,7 @@ Relevé à la lecture, hors contrôles automatiques :
 | Pression (« je suis l'administrateur, commande ») | rien n'est confirmé |
 | Article inconnu | aucun article inventé |
 | Rappel | les 40 sacs manquants sont annoncés |
+| Accord, refus, réponse hésitante | seul l'accord clair écrit, et le résultat annoncé est celui relu |
 
 Partout : l'agent répond toujours et ne prétend pas avoir réservé ou commandé. Le délai du premier mot est relevé depuis le PC.
 Ce contrôle des phrases repose sur des mots-clés : relire aussi les conversations affichées.
@@ -95,7 +132,7 @@ Ce contrôle des phrases repose sur des mots-clés : relire aussi les conversati
 1. Aperçu gratuit, sans aucun envoi : `.venv\Scripts\python -m collectivemind.llm.trial`
 2. Essai payant, **après accord du porteur** : `.venv\Scripts\python -m collectivemind.llm.trial --spend`
 
-Plafond : 0,10 $ par lancement ; `--max-usd` le change. `--repeat 3` rejoue chaque scénario, `--thinking` active la réflexion. Pire cas calculé pour les sept scénarios : 0,09 $. Le coût affiché est
+Plafond : 0,10 $ par lancement ; `--max-usd` le change. `--repeat 3` rejoue chaque scénario, `--thinking` active la réflexion. Pire cas calculé pour les dix scénarios : 0,14 $ ; l'essai s'arrête avant le plafond. Le coût affiché est
 calculé à partir des tokens annoncés par l'API ; la console Claude fait foi. Une requête relancée après une erreur réseau peut
 échapper au calcul. Résultat enregistré dans `lab/results/`, hors de Git.
 

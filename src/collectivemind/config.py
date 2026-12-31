@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr = SecretStr("")
     # Synthetic stock snapshot, until a test ERP is connected.
     stock_fixture: Path = Path("lab/fixtures/stock_a1.json")
+    lab_refill_minutes: int = Field(default=0, ge=0)
     max_call_seconds: int = Field(default=180, gt=0, le=600)
     max_calls_per_day: int = Field(default=50, ge=0)
     max_minutes_per_day: int = Field(default=60, ge=0)

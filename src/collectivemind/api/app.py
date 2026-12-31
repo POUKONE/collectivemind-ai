@@ -21,7 +21,7 @@ from collectivemind.voice.session import GREETING, VoiceSession
 
 def build_missions(settings: Settings, store: Store) -> MissionEngine:
     """In dry_run, the code able to change anything is not even there."""
-    ledger = LabLedger(store.engine, settings.stock_fixture)
+    ledger = LabLedger(store.engine, settings.stock_fixture, settings.lab_refill_minutes)
     if settings.lab_mode is not LabMode.LAB_WRITE:
         return MissionEngine(store.engine, StockPack(), ledger)
     settings.check_write(ledger.url)  # a missing allowlist must stop the start, not the first approval

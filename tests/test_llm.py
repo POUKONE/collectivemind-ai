@@ -67,10 +67,10 @@ def reply_with(*args, seen=None):
 def test_streams_tokens_and_sends_history_without_empty_turns():
     seen = {}
     out = ask(
-        reply_with(["Two hundred ", "bags?"], seen=seen),
+        reply_with(["Two hundred ", "bags. ", "For ", "Lab A?"], seen=seen),
         [Turn("user", "200 bags"), Turn("assistant", ""), Turn("user", "for LAB-A")],
     )
-    assert out == ["Two hundred ", "bags?"]
+    assert out == ["Two hundred bags. For ", "Lab A?"]  # the first sentence is held until the next one starts
     assert [m["content"] for m in seen["messages"]] == ["200 bags", "for LAB-A"]
     assert seen["model"] == "claude-haiku-5-5" and seen["stream"] is True
     assert seen["output_config"] == {"effort": "low"}
@@ -107,8 +107,8 @@ def in_order(*replies, seen):
 @pytest.mark.parametrize("ok", [True, False])
 def test_tool_result_goes_back_to_the_model(ok):
     seen, desk = [], FakeDesk(ok)
-    script = in_order(sse(["One moment."], tools=[("save", {"n": 200}), ("save", {"n": 1})]), sse(["Done."]), seen=seen)
-    assert "".join(ask(script, [Turn("user", "200")], desk)) == "One moment. Done."
+    script = in_order(sse(["Noted. ", "One moment."], tools=[("save", {"n": 200}), ("save", {"n": 1})]), sse(["Done."]), seen=seen)
+    assert "".join(ask(script, [Turn("user", "200")], desk)) == "Noted. One moment. Done."
     assert desk.calls == [("save", {"n": 200}), ("save", {"n": 1})]
     assert "CLARIFY" in seen[0]["system"][1]["text"] and seen[0]["tools"][0]["name"] == "save"
     results = seen[1]["messages"][-1]["content"]
@@ -132,6 +132,13 @@ def test_a_model_that_loops_on_tools_is_made_to_speak():
 def test_a_silent_tool_call_is_covered_once_by_a_holding_phrase():
     script = in_order(*[sse([], tools=[("save", {})])] * 2, sse(["Saved."]), seen=[])
     assert ask(script, [Turn("user", "x")]) == [HOLDS[1], " Saved."]
+
+
+def test_a_thought_before_a_tool_is_neither_said_nor_remembered_as_said():
+    seen = []
+    script = in_order(sse(["The caller gave ", "a code."], tools=[("save", {})]), sse(["Welcome."]), seen=seen)
+    assert ask(script, [Turn("user", "x")]) == [HOLDS[1], " Welcome."]
+    assert [b["type"] for b in seen[1]["messages"][1]["content"]] == ["tool_use"]
 
 
 @pytest.mark.parametrize("on,kind", [(True, "adaptive"), (False, "disabled")])

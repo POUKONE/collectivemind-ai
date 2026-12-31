@@ -12,7 +12,7 @@
 - En `dry_run`, réglage par défaut, le moteur d'exécution n'est pas chargé et aucune approbation n'est proposée.
 
 ## Vérifié
-- 179 tests. SQLite : 175 réussis, 4 réservés à PostgreSQL. PostgreSQL 16 : 156 réussis, sans les 23 de l'outil d'essai du modèle.
+- 189 tests. SQLite : 185 réussis, 4 réservés à PostgreSQL. PostgreSQL 16 : 159 réussis, sans les 30 de l'outil d'essai du modèle.
 - 11 garde-fous retirés tour à tour dans une copie : chaque fois, au moins un test échoue.
 - Un vrai processus tué juste après une écriture : au redémarrage, une réservation et une commande, sans doublon.
 
@@ -26,8 +26,9 @@
 | Aucune réponse du système | « could not be confirmed », jamais « réservé » |
 
 ## Non vérifié, limites
-- Le vrai modèle n'a jamais utilisé l'approbation. À essayer par écrit, puis au téléphone.
+- Vrai modèle, par écrit : accord exécuté 3/3, refus et hésitation 3/3 sans écriture (`docs/llm-trial.md`, essai 7). Jamais au téléphone.
 - Le code sait que le plan a été transmis au modèle au tour précédent, pas que l'appelant l'a entendu jusqu'au bout.
 - Qui connaît le code du responsable peut approuver (limite déjà notée en ADR-14).
 - Le registre fictif reconnaît les clés déjà reçues. Avec ERPNext, il faudra vérifier qu'une recherche par clé est possible.
-- **Le stock fictif s'épuise** : après une mission approuvée, les juges suivants trouveraient 0 sac. Il faut une remise à zéro.
+- **Le stock fictif s'épuise.** Pour la démo : `python -m collectivemind.adapters.ledger --reset`, refusé si une mission est en cours,
+  ou `LAB_REFILL_MINUTES=30` pour que le stock revienne seul. Les documents restent alors consultables.

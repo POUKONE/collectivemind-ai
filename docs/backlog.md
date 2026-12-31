@@ -35,14 +35,14 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 - [x] P0 Relier le moteur de mission à la conversation → trois appels simulés
 - [x] P0 Essai du vrai modèle préparé, plafonné → `docs/llm-trial.md`
 - [x] P0 **Porteur** : clé Claude dans `.env`, accord pour lancer l'essai
-- [ ] P0 Mêmes scénarios avec le vrai modèle : bons outils, codes dictés, délai de réponse → 16/21 au dernier essai du 31 déc., aucun échec de compréhension, `docs/llm-trial.md`
+- [ ] P0 Mêmes scénarios avec le vrai modèle : bons outils, codes dictés, délai de réponse → 22/30 au septième essai du 31 déc., 30/30 missions au bon état, défauts de forme dans `docs/llm-trial.md`
 - [x] P0 Accepter « Lab A » comme site ; ne plus redemander l'unité ; corriger le contrôle des fausses promesses
 - [x] P0 Réduire le délai du premier mot → réponse à 1,2 s en médiane depuis le PC, sans réflexion (ADR-08)
 - [x] P1 L'agent ne propose que ce que ses outils permettent ; références dites en mots naturels
 - [x] P1 Réponses plus courtes au téléphone ; article inconnu mieux expliqué
 - [x] P0 Consentement toujours demandé en premier → imposé par le code, 6/6 avec le vrai modèle
-- [x] P0 Annoncer le plan complet : phrase rédigée par le code → en simulation, à confirmer avec le vrai modèle
-- [x] P0 Ne promettre ni contact ni approbateur → consigne et contrôle, à confirmer avec le vrai modèle
+- [x] P0 Annoncer le plan complet : phrase rédigée par le code → 14/14 avec le vrai modèle
+- [x] P0 Ne promettre ni contact ni approbateur → aucun cas à l'essai 7
 - [x] P0 Machine d'état durable et plan DAG (F07) → transitions interdites refusées
 - [x] P0 `stock.read` sur données fictives ; contributions avec consentement (F05)
 - [x] P0 `participant.request_input` : le responsable rejoint la mission par code (ADR-04) → en simulation
@@ -56,8 +56,9 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 - [ ] P0 **Porteur** : confirmer le responsable stock comme approbateur (ADR-16)
 - [x] P0 Approbation liée au hash du plan, expiration (F08) → L05 en simulation
 - [x] P0 Idempotence et réconciliation après timeout (F09) → L06, L07, L12 en simulation
-- [ ] P0 Approbation et résultat avec le vrai modèle, par écrit
-- [ ] P0 Remise à zéro du stock fictif, sinon les juges trouvent 0 sac
+- [x] P0 Approbation et résultat avec le vrai modèle, par écrit → accord, refus, hésitation 3/3
+- [ ] P1 Mesurer la première parole depuis que la première phrase est retenue
+- [x] P0 Remise à zéro du stock fictif : commande `--reset`, ou retour automatique avec `LAB_REFILL_MINUTES`
 - [ ] P0 A1 de bout en bout au téléphone → L01
 
 ## S4 — 15-19 janv. → G4 : cycle de capitalisation complet

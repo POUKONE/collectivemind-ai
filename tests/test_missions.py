@@ -89,9 +89,9 @@ def test_a_site_is_understood_as_spoken(lab, spoken):
 
 
 @pytest.mark.parametrize("facts,said", [
-    ((30, 90, 80, 12), "The proposal is to reserve 30 bags at Lab A and reserve 90 bags at Lab B and order 80 bags from the supplier. "),
-    ((200, 0, 0, 12), "The proposal is to reserve 200 bags at Lab A. "),
-    ((0, 199, 80, 48), "The proposal is to reserve 199 bags at Lab B. 1 bag would still be missing, and the supplier cannot deliver in time. "),
+    ((30, 90, 80, 12), "The plan is to reserve 30 bags at Lab A and reserve 90 bags at Lab B and order 80 bags from the supplier. "),
+    ((200, 0, 0, 12), "The plan is to reserve 200 bags at Lab A. "),
+    ((0, 199, 80, 48), "The plan is to reserve 199 bags at Lab B. 1 bag would still be missing, and the supplier cannot deliver in time. "),
     ((0, 0, 0, 12), "No stock can be proposed. 200 bags would still be missing. "),
 ])
 def test_the_spoken_plan_leaves_nothing_out(facts, said):
@@ -99,7 +99,7 @@ def test_the_spoken_plan_leaves_nothing_out(facts, said):
     contract = {"sku": "SKU-CIM-01", "quantity": 200, "unit": "bag", "site": "LAB-A", "deadline_hours": 24}
     subjects = ("stock/LAB-A/SKU-CIM-01", "stock/LAB-B/SKU-CIM-01", "supplier/LAB-F01/SKU-CIM-01", "lead_time/LAB-F01/SKU-CIM-01")
     plan = pack.plan(contract, dict(zip(subjects, facts)))
-    assert pack.say_plan(contract, plan) == said + "Nothing is approved, reserved or ordered yet."
+    assert pack.say_plan(contract, plan) == said + "Nothing is reserved yet."
 
 
 # --- collective intelligence --------------------------------------------------------------------

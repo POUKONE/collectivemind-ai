@@ -26,7 +26,7 @@ class NoArgs(Args):
 
 
 class JoinArgs(Args):
-    code: str = Field(description="The six digits the caller gave, digits only", max_length=40)
+    code: str = Field(description="Every digit the caller gave, in order", max_length=40)
 
 
 class ConsentArgs(Args):
@@ -54,9 +54,11 @@ DESCRIPTIONS = {
     "there is none. Then restate the request and ask for confirmation.",
     "confirm_request": "The caller has just agreed with the request you restated. Reads the systems and plans.",
     "check_systems": "Read the stock and supplier systems again.",
-    "join_mission": "The caller has a six-digit code for an existing mission.",
+    "join_mission": "The caller gave a code for an existing mission. Never count the digits yourself: always try the code, "
+    "this tool checks it.",
     "record_consent": "The caller has just answered whether their information may be recorded under their role.",
-    "decide_plan": "The caller has just clearly approved or refused the plan you read to them in full.",
+    "decide_plan": "The caller has just answered yes or no to the plan you read to them in full. One clear answer is enough: "
+    "use this at once and never ask them to confirm it. If they hesitate, do not use it.",
     "report_fact": "Record a figure the caller states from their own knowledge.",
     "settle_conflict": "The caller has checked a disputed figure and tells which of the known values is right.",
 }
@@ -109,8 +111,10 @@ class MissionDesk:
             return self._dump({"mission": None, "catalog": self.pack.catalog}), OUTSIDER
         review = self.engine.review(link.mission_id)
         names = self._tools(link)
+        useless = {"check_systems" if review.status == Status.CLARIFY else "confirm_request"}
         if review.status != Status.WAIT_APPROVAL:
-            names = tuple(n for n in names if n != "decide_plan")
+            useless.add("decide_plan")
+        names = tuple(n for n in names if n not in useless)
         return self._state(link, review), names
 
     def _tools(self, link: Link | None) -> tuple[str, ...]:
@@ -130,19 +134,25 @@ class MissionDesk:
             "open_questions": r.questions,
             "plan_to_say": self.pack.say_plan(r.request, r.plan) if r.plan and r.status == Status.WAIT_APPROVAL else None,
         }
-        if r.plan_hash and self.engine.can_execute:
+        if r.status == Status.CLARIFY and not r.questions:
+            state["open_questions"] = ["Restate the whole request. Is it right? On a yes, use confirm_request at once."]
+        if r.plan_hash and not self.engine.can_execute:
+            state["approval"] = "Not possible on this line. Do not ask the caller to approve. Nothing is left to ask."
+        elif r.plan_hash:
             if r.plan_hash != self.shown[0]:
                 self.shown = (r.plan_hash, self.turn)
             state["approval_by"] = self.pack.approver
             if link.role == self.pack.approver:
-                state["open_questions"] = ["Do you approve this plan, yes or no?"]
+                state["open_questions"] = ["Do you approve, yes or no?"]
+            else:
+                state["approval"] = "Not by this caller: do not ask them to approve."
         if r.status in RUNNING:
             state["open_questions"] = ["The work is not finished or not checked yet. Ask the caller to call back later."]
         if r.actions is not None:
             state["result_to_say"] = self.pack.say_result(r.request, r.plan, r.actions)
-        if link.role == REQUESTER:
+        if link.role == REQUESTER and r.status != Status.CLARIFY:  # nobody to invite before the request is agreed
             state["codes"] = {r: " ".join(c) for r, c in self.engine.codes(link.mission_id).items()}  # as spoken
-        else:
+        elif link.role != REQUESTER:
             state["consent"] = link.consent
             if r.request.keys() >= self.pack.questions.keys():  # complete enough to know what is needed
                 required = self.pack.required(r.request)

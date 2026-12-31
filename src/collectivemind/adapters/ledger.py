@@ -1,18 +1,23 @@
 """A fictional business system: synthetic stock, minus the documents recorded in our own database.
 
 Nothing leaves this application. It stands in for a test ERP and is always presented as a test system.
+
+    python -m collectivemind.adapters.ledger --reset    # forget every document: the stock is full again
 """
 
+import argparse
 import json
+from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, create_engine, delete, func, select
 from sqlalchemy.orm import Session
 
-from collectivemind.missions.model import Claim
+from collectivemind.config import Settings, WriteForbidden
+from collectivemind.missions.model import Claim, Status
 from collectivemind.packs.stock import SUPPLIER, FixtureStock, StockPack
-from collectivemind.storage.models import LabDocument
+from collectivemind.storage.models import LabDocument, Mission, now
 from collectivemind.tools.registry import ActionRefused, Document
 
 _LOCK = 7202  # arbitrary PostgreSQL advisory lock key
@@ -21,9 +26,10 @@ _LOCK = 7202  # arbitrary PostgreSQL advisory lock key
 class LabLedger(FixtureStock):
     url = "lab://lab-ledger"  # "lab-ledger" is the name to put in WRITE_HOST_ALLOWLIST
 
-    def __init__(self, engine: Engine, path: Path):
+    def __init__(self, engine: Engine, path: Path, refill_minutes: int = 0):
         super().__init__(path)
         self.db = engine
+        self.refill = timedelta(minutes=refill_minutes)  # 0: documents hold the stock until a reset
 
     def read(self, contract: dict) -> list[Claim]:
         """Same claims as the snapshot, with what is left once earlier documents are deducted."""
@@ -78,8 +84,42 @@ class LabLedger(FixtureStock):
         used = select(func.coalesce(func.sum(LabDocument.quantity), 0)).where(
             LabDocument.kind == kind, LabDocument.place == place, LabDocument.sku == sku
         )
+        if self.refill:  # older documents stay readable, but no longer hold the stock
+            used = used.where(LabDocument.created_at > now() - self.refill)
         return start - s.scalar(used)
+
+    def reset(self) -> int:
+        """Delete every document. Refused while a mission may still need to read one back."""
+        with Session(self.db) as s, s.begin():
+            if s.scalar(select(func.count()).where(Mission.status.in_((Status.EXECUTING, Status.VERIFYING)))):
+                raise ActionRefused("mission_running")
+            return s.execute(delete(LabDocument)).rowcount
 
     @staticmethod
     def _document(row: LabDocument) -> Document:
         return Document(row.ref, row.kind, row.place, row.sku, row.quantity)
+
+
+def main(argv: list[str] | None = None, settings: Settings | None = None) -> int:
+    p = argparse.ArgumentParser(prog="python -m collectivemind.adapters.ledger", description="Fictional ledger.")
+    p.add_argument("--reset", action="store_true", required=True, help="delete every fictional document")
+    p.parse_args(argv)
+    settings = settings or Settings()
+    url = settings.database_url.get_secret_value()
+    if not url:
+        print("DATABASE_URL is missing.")
+        return 2
+    engine = create_engine(url)
+    try:
+        settings.check_write(LabLedger.url)
+        print(f"{LabLedger(engine, settings.stock_fixture).reset()} fictional documents deleted. The stock is full again.")
+        return 0
+    except (WriteForbidden, ActionRefused) as e:
+        print(f"Refused, nothing deleted: {e}")
+        return 1
+    finally:
+        engine.dispose()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

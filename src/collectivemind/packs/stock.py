@@ -181,11 +181,11 @@ class StockPack:
                 parts.append(f"reserve {count(what['quantity'], unit)} at {spoken(what['site'])}")
             elif step["tool_key"] == "purchase.create_test_order":
                 parts.append(f"order {count(what['quantity'], unit)} from the supplier")
-        said = [f"The proposal is to {' and '.join(parts)}." if parts else "No stock can be proposed."]
+        said = [f"The plan is to {' and '.join(parts)}." if parts else "No stock can be proposed."]
         if left := plan["shortfall"]:
             late = "" if plan["supplier_on_time"] else ", and the supplier cannot deliver in time"
             said.append(f"{count(left, unit)} would still be missing{late}.")
-        return " ".join([*said, "Nothing is approved, reserved or ordered yet."])
+        return " ".join([*said, "Nothing is reserved yet."])
 
     @staticmethod
     def _step(id: str, tool_key: str, deps: list[str], approval: bool = True, **input) -> dict:
