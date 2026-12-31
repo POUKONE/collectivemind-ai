@@ -9,7 +9,7 @@ import pytest
 
 from collectivemind.config import Settings
 from collectivemind.llm.base import Tool, ToolResult, Turn
-from collectivemind.llm.claude import FALLBACK, ClaudeLLM
+from collectivemind.llm.claude import FALLBACK, HOLDS, ClaudeLLM
 from collectivemind.llm.factory import build_llm
 
 
@@ -46,10 +46,10 @@ def sse(texts, stop="end_turn", tools=()):
     return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
 
 
-def ask(handler, history, desk=None):
+def ask(handler, history, desk=None, **kw):
     async def go():
         http = anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(handler))
-        llm = ClaudeLLM("test-key", "claude-haiku-5-5", http)
+        llm = ClaudeLLM("test-key", "claude-haiku-5-5", http, **kw)
         return [t async for t in llm.stream_reply(history, desk or FakeDesk())]
 
     return asyncio.run(go())
@@ -75,6 +75,7 @@ def test_streams_tokens_and_sends_history_without_empty_turns():
     assert seen["model"] == "claude-haiku-5-5" and seen["stream"] is True
     assert seen["output_config"] == {"effort": "low"}
     assert "temperature" not in seen
+    assert seen["thinking"] == {"type": "disabled"}  # twice as fast, see docs/llm-trial.md
 
 
 @pytest.mark.parametrize("texts,stop", [([], "refusal"), ([], "max_tokens")])
@@ -117,7 +118,7 @@ def test_tool_result_goes_back_to_the_model(ok):
 @pytest.mark.parametrize("stop", ["max_tokens", "refusal"])
 def test_half_a_tool_call_is_never_run(stop):
     desk = FakeDesk()
-    assert ask(reply_with([], stop, [("save", {})]), [Turn("user", "x")], desk) == [FALLBACK]
+    assert ask(reply_with([], stop, [("save", {})]), [Turn("user", "x")], desk) == [HOLDS[1], " " + FALLBACK]
     assert desk.calls == []
 
 
@@ -126,3 +127,15 @@ def test_a_model_that_loops_on_tools_is_made_to_speak():
     ask(in_order(*[sse([], tools=[("save", {})])] * 4, sse(["Here is where we are."]), seen=seen), [Turn("user", "x")], desk)
     assert len(desk.calls) == 4
     assert [r["tool_choice"]["type"] for r in seen] == ["auto"] * 4 + ["none"]
+
+
+def test_a_silent_tool_call_is_covered_once_by_a_holding_phrase():
+    script = in_order(*[sse([], tools=[("save", {})])] * 2, sse(["Saved."]), seen=[])
+    assert ask(script, [Turn("user", "x")]) == [HOLDS[1], " Saved."]
+
+
+@pytest.mark.parametrize("on,kind", [(True, "adaptive"), (False, "disabled")])
+def test_reasoning_can_be_turned_off(on, kind):
+    seen = {}
+    ask(reply_with(["Hi."], seen=seen), [Turn("user", "x")], thinking=on)
+    assert seen["thinking"] == {"type": kind}

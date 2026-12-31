@@ -54,6 +54,7 @@ DESCRIPTIONS = {
     "report_fact": "Record a figure the caller states from their own knowledge.",
     "settle_conflict": "The caller has checked a disputed figure and tells which of the known values is right.",
 }
+CONSENT_QUESTION = "May I record what you tell me under your role, without your name?"
 OUTSIDER = ("update_request", "join_mission")
 REQUESTER_TOOLS = ("update_request", "confirm_request", "check_systems")
 CONTRIBUTOR_TOOLS = ("record_consent", "report_fact", "settle_conflict")
@@ -102,15 +103,18 @@ class MissionDesk:
         return self._state(link, self.engine.review(link.mission_id)), names
 
     def _state(self, link: Link, r: Review) -> str:
+        if not link.consent:  # nothing else to ask or tell yet, so the model cannot skip the question
+            return self._dump({"caller_role": link.role, "consent": False, "open_questions": [CONSENT_QUESTION]})
         state = {
             "caller_role": link.role,
+            "catalog": self.pack.catalog,
             "status": r.status,
             "request": r.request,
             "open_questions": r.questions,
             "plan": r.plan,
         }
         if link.role == REQUESTER:
-            state |= {"catalog": self.pack.catalog, "codes": self.engine.codes(link.mission_id)}
+            state["codes"] = {r: " ".join(c) for r, c in self.engine.codes(link.mission_id).items()}  # as spoken
         else:
             state["consent"] = link.consent
             if r.request.keys() >= self.pack.questions.keys():  # complete enough to know what is needed

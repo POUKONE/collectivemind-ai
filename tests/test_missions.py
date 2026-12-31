@@ -63,7 +63,7 @@ def quantities(plan):
 
 def test_asks_only_for_what_is_missing(lab):
     x = lab()
-    r = x.m.amend(x.id, sku="sku-cim-01", quantity=200, unit="sacs")
+    r = x.m.amend(x.id, sku="sku-cim-01", quantity=200)  # sold by the bag only
     assert r.status == "CLARIFY"
     assert r.questions == ["Which site should receive it?", "In how many hours do you need it?"]
     with pytest.raises(MissionError, match="site, deadline_hours"):
@@ -79,7 +79,13 @@ def test_invalid_request_changes_nothing(lab, query, bad):
     with pytest.raises(MissionError):
         x.m.amend(x.id, **bad)
     contract = query("SELECT contract FROM missions")[0][0]
-    assert (json.loads(contract) if isinstance(contract, str) else contract) == {"sku": x.sku, "quantity": 200}
+    assert (json.loads(contract) if isinstance(contract, str) else contract) == {"sku": x.sku, "quantity": 200, "unit": "bag"}
+
+
+@pytest.mark.parametrize("spoken", ["Lab A", "lab-a", " LAB  A "])
+def test_a_site_is_understood_as_spoken(lab, spoken):
+    x = lab()
+    assert x.m.amend(x.id, site=spoken).request["site"] == "LAB-A"
 
 
 # --- collective intelligence --------------------------------------------------------------------

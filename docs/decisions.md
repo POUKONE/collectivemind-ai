@@ -49,6 +49,9 @@ d'entrée et 3 600 de sortie, sans cache ni tokens de raisonnement.
 | GPT-OSS 120B chez Groq | 0,33 / 0,71 $ | ~0,03 $ | Environ 500 tokens/s annoncés |
 
 Haiku 5.5 et GPT-6 Luna sont à égalité de prix, et aucune source lue ne compare leur latence. Le choix de départ est donc réversible.
+
+Mis à jour le 31 décembre 2026 : réflexion désactivée. À l'essai, réponse deux fois plus rapide, sans perte de qualité constatée
+(`docs/llm-trial.md`).
 Mesure en S1 : délai du premier token, JSON valide et choix d'outil sur les mêmes phrases. Si la cible n'est pas tenue, essayer
 GPT-6 Luna ou Groq avant G1. Un modèle plus fort du même fournisseur pourra servir à l'extraction du workflow (S4), hors temps réel.
 

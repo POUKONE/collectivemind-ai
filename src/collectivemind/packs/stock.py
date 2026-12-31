@@ -1,13 +1,15 @@
 """Stock replenishment: the only place that knows about SKUs, sites and suppliers."""
 
 import json
+import re
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from collectivemind.missions.model import Claim, Conflict, Knowledge, MissionError
 
 UNITS = {"bag": "bag", "bags": "bag", "sac": "bag", "sacs": "bag"}
+SOLD_BY = {"SKU-CIM-01": "bag"}
 SITES = ("LAB-A", "LAB-B")
 SUPPLIER = "LAB-F01"
 
@@ -15,13 +17,15 @@ SUPPLIER = "LAB-F01"
 class StockContract(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    sku: str | None = Field(default=None, min_length=1, max_length=64)
+    sku: str | None = Field(
+        default=None, min_length=1, max_length=64, description="A catalog key. No match: do not save the request."
+    )
     quantity: int | None = Field(default=None, gt=0, le=100_000, strict=True)
-    unit: str | None = None
-    site: str | None = None
+    unit: str | None = Field(default=None, description="bag. Never the name of an item.")
+    site: str | None = Field(default=None, description=" or ".join(SITES))
     deadline_hours: int | None = Field(default=None, gt=0, le=8760, strict=True)
 
-    @field_validator("sku", "site")
+    @field_validator("sku")
     @classmethod
     def _upper(cls, v: str | None) -> str | None:
         return v.upper() if v else v
@@ -29,9 +33,12 @@ class StockContract(BaseModel):
     @field_validator("site")
     @classmethod
     def _known_site(cls, v: str | None) -> str | None:
-        if v is not None and v not in SITES:
+        if v is None:
+            return v
+        site = re.sub(r"[\s-]+", "-", v.upper())  # callers say "Lab A"
+        if site not in SITES:
             raise ValueError(f"unknown site, expected one of {SITES}")
-        return v
+        return site
 
     @field_validator("unit")
     @classmethod
@@ -39,8 +46,15 @@ class StockContract(BaseModel):
         if v is None:
             return v
         if v.lower() not in UNITS:
-            raise ValueError("unknown unit")
+            raise ValueError("unknown unit, expected bag")
         return UNITS[v.lower()]
+
+    @model_validator(mode="after")
+    def _only_unit(self) -> "StockContract":
+        """An item sold in one unit needs no question. The caller still hears it restated before confirming."""
+        if self.unit is None and self.sku in SOLD_BY:
+            self.unit = SOLD_BY[self.sku]
+        return self
 
 
 class StockPack:

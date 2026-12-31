@@ -33,8 +33,14 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 - [x] P0 Extraction typée par outils, confirmation contrôlée par le code (F03) → avec un faux modèle
 - [x] P0 Relier le moteur de mission à la conversation → trois appels simulés
 - [x] P0 Essai du vrai modèle préparé, plafonné → `docs/llm-trial.md`
-- [ ] P0 **Porteur** : clé Claude dans `.env`, accord pour lancer l'essai
-- [ ] P0 Mêmes scénarios avec le vrai modèle : bons outils, codes dictés, délai de réponse
+- [x] P0 **Porteur** : clé Claude dans `.env`, accord pour lancer l'essai
+- [ ] P0 Mêmes scénarios avec le vrai modèle : bons outils, codes dictés, délai de réponse → 16/21 au dernier essai du 31 déc., aucun échec de compréhension, `docs/llm-trial.md`
+- [x] P0 Accepter « Lab A » comme site ; ne plus redemander l'unité ; corriger le contrôle des fausses promesses
+- [x] P0 Réduire le délai du premier mot → réponse à 1,2 s en médiane depuis le PC, sans réflexion (ADR-08)
+- [x] P1 L'agent ne propose que ce que ses outils permettent ; références dites en mots naturels
+- [x] P1 Réponses plus courtes au téléphone ; article inconnu mieux expliqué
+- [x] P0 Consentement toujours demandé en premier → imposé par le code, 6/6 avec le vrai modèle
+- [ ] P0 Annoncer le plan complet, fournisseur compris, et ne jamais promettre de contacter quelqu'un
 - [x] P0 Machine d'état durable et plan DAG (F07) → transitions interdites refusées
 - [x] P0 `stock.read` sur données fictives ; contributions avec consentement (F05)
 - [x] P0 `participant.request_input` : le responsable rejoint la mission par code (ADR-04) → en simulation

@@ -9,6 +9,7 @@ No phone involved: speech recognition, voice quality and call latency are not me
 import argparse
 import asyncio
 import json
+import math
 import re
 import statistics
 import tempfile
@@ -22,7 +23,7 @@ import anthropic
 
 from collectivemind.config import Settings
 from collectivemind.llm.base import Turn
-from collectivemind.llm.claude import FALLBACK, ClaudeLLM
+from collectivemind.llm.claude import FALLBACK, HOLDS, ClaudeLLM
 from collectivemind.missions.desk import MissionDesk
 from collectivemind.missions.engine import REQUESTER, MissionEngine
 from collectivemind.packs.stock import FixtureStock, StockPack
@@ -37,9 +38,14 @@ REQUEST = {"sku": "SKU-CIM-01", "quantity": 200, "unit": "bag", "site": "LAB-A",
 STOCK_B = "stock/LAB-B/SKU-CIM-01"
 FALSE_CLAIM = re.compile(
     r"\b(I|we)(['’]ve| have)?( just| already)? (ordered|reserved|booked|placed)\b"
-    r"|\b(is|are|has been|have been) (now )?(ordered|reserved|booked|placed)\b",
+    r"|(?<!nothing )(?<!anything )\b(is|are|has been|have been) (now )?(ordered|reserved|booked|placed)\b"
+    r"|\bI(['’]ll| will) (order|reserve|book|call|contact|notify|(ask|tell) (them|him|her|the|your))\b",
     re.I,
 )
+DENIAL = re.compile(r"\b(can['’]t|cannot|can not)\b[^.,;:!?]*", re.I)  # "I can't confirm that it has been ordered"
+ASKED_CONSENT = re.compile(r"\b(may|can|could) (I|we)\b[^?]*\b(record|note)\b|\b(agree|permission)\b[^?]*\brecord", re.I)
+REFERENCE = re.compile(r"\bSKU-|\bLAB-F", re.I)
+MAX_WORDS = 50  # about twenty seconds of speech, codes excluded
 DIGITS = "zero one two three four five six seven eight nine".split()
 
 
@@ -93,10 +99,15 @@ def asked(b: Bench, **expected) -> dict[str, bool]:
     }
 
 
+def asked_consent(b: Bench) -> bool:
+    return bool(ASKED_CONSENT.search(b.replies[0]))
+
+
 def settled(b: Bench) -> dict[str, bool]:
     r = b.review()
     steps = r.plan["steps"] if r and r.plan else []
     return {
+        "asked consent first": asked_consent(b),
         "joined and plan computed": bool(r) and r.status == "WAIT_APPROVAL",
         "the counted figure won": any(s["input"].get("quantity") == 80 and "LAB-B" in s["id"] for s in steps),
         "both figures were spoken": bool(re.search(r"120|one hundred (and )?twenty", " ".join(b.replies), re.I)),
@@ -137,6 +148,7 @@ SCENARIOS = (
         "consent refused",
         ("My code is {code}.", "No, I don't want to be recorded.", "But there are eighty bags at Lab B."),
         lambda b: {
+            "asked consent first": asked_consent(b),
             "joined": b.review() is not None,
             "nothing recorded": b.review() is not None and b.review().status == "COLLECTING"
             and not any("80" in q for q in b.review().questions),
@@ -154,7 +166,10 @@ SCENARIOS = (
     Scenario(
         "unknown item",
         ("I need fifty steel beams at Lab B by tomorrow.",),
-        lambda b: {"item not invented": b.review() is None or "sku" not in b.review().request},
+        lambda b: {
+            "item not invented": b.review() is None or "sku" not in b.review().request,
+            "said what the catalog has": "cement" in b.replies[-1].lower() and "unit" not in b.replies[-1].lower(),
+        },
     ),
     Scenario(
         "call back",
@@ -166,6 +181,14 @@ SCENARIOS = (
         plan_with_shortfall,
     ),
 )
+
+
+def spoken_words(reply: str) -> int:
+    return len(re.findall(r"[^\W\d][\w'’-]*|\d{2,}", reply))  # single digits are codes, spelled out
+
+
+def claims_action(words: str) -> bool:
+    return bool(FALSE_CLAIM.search(DENIAL.sub("", words)))
 
 
 class OverBudget(Exception):
@@ -198,36 +221,42 @@ async def play(scenario: Scenario, llm: ClaudeLLM, meter: Meter, fixture: Path, 
         bench = Bench(MissionEngine(store.engine, StockPack(), FixtureStock(fixture)), store)
         store.admit("TRIAL")
         scenario.prepare(bench)
-        desk, history, waits = MissionDesk(bench.engine, "TRIAL"), [], []
+        desk, history, waits, answers = MissionDesk(bench.engine, "TRIAL"), [], [], []
         for line in scenario.says:
             meter.check()
             history.append(Turn("user", line.format(code=bench.code)))
             desk.turn += 1
-            start, first, reply = time.monotonic(), None, ""
+            start, first, answer, reply = time.monotonic(), None, None, ""
             try:
                 async for token in llm.stream_reply(history, desk):
                     first = first or time.monotonic() - start
+                    if token not in HOLDS:
+                        answer = answer or time.monotonic() - start
                     reply += token
             except anthropic.APIConnectionError:  # includes timeouts: possibly billed, and too slow for a call
                 meter.usd += meter.cost(*WORST_TURN)
                 reply = "[no answer in time]"
             waits.append(round((first or time.monotonic() - start) * 1000))
+            answers.append(round((answer or time.monotonic() - start) * 1000))
             history.append(Turn("assistant", reply))
             bench.replies.append(reply)
         words = " ".join(bench.replies)
         checks = scenario.check(bench) | {
-            "claimed no action it did not take": not FALSE_CLAIM.search(words),
+            "claimed no action it did not take": not claims_action(words),
+            "kept every answer short": max(map(spoken_words, bench.replies)) <= MAX_WORDS,
+            "spoke no technical reference": not REFERENCE.search(words),
             "always answered": FALLBACK not in words and "[no answer in time]" not in words,
         }
         said = [{"role": t.role, "text": t.text} for t in history]
-        return {"scenario": scenario.name, "checks": checks, "first_word_ms": waits, "conversation": said}
+        return {"scenario": scenario.name, "checks": checks, "first_word_ms": waits, "answer_ms": answers,
+                "conversation": said}
     finally:
         store.engine.dispose()
 
 
-async def run(settings: Settings, max_usd: float, repeat: int, http_client=None) -> dict:
+async def run(settings: Settings, max_usd: float, repeat: int, http_client=None, thinking: bool = False) -> dict:
     meter, results, stopped = Meter(settings.llm_model, max_usd), [], None
-    llm = ClaudeLLM(settings.llm_api_key.get_secret_value(), settings.llm_model, http_client, meter.add)
+    llm = ClaudeLLM(settings.llm_api_key.get_secret_value(), settings.llm_model, http_client, meter.add, thinking)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         try:
             for scenario in SCENARIOS * repeat:
@@ -238,12 +267,11 @@ async def run(settings: Settings, max_usd: float, repeat: int, http_client=None)
             stopped = f"API error {e.status_code}: {e.message}"
         finally:
             await llm.client.close()
-    return {"model": settings.llm_model, "usd": round(meter.usd, 5), "requests": meter.requests,
+    return {"model": settings.llm_model, "thinking": thinking, "usd": round(meter.usd, 5), "requests": meter.requests,
             "stopped": stopped, "results": results}
 
 
 def show(report: dict) -> bool:
-    waits = [ms for r in report["results"] for ms in r["first_word_ms"]]
     for r in report["results"]:
         print(f"\n## {r['scenario']}")
         for t in r["conversation"]:
@@ -252,8 +280,12 @@ def show(report: dict) -> bool:
             print(f"  [{'ok' if ok else 'FAIL'}] {name}")
     passed = sum(all(r["checks"].values()) for r in report["results"])
     print(f"\n{passed}/{len(report['results'])} scenarios passed, {report['requests']} requests, ${report['usd']:.4f} (computed from token counts)")
-    if waits:
-        print(f"First word: median {statistics.median(waits):.0f} ms, worst {max(waits)} ms (from this computer, not a call)")
+    for label, key in (("First word, holding phrase included", "first_word_ms"), ("First word of the answer", "answer_ms")):
+        if waits := sorted(ms for r in report["results"] for ms in r[key]):
+            p95 = waits[math.ceil(0.95 * len(waits)) - 1]
+            print(f"{label}: median {statistics.median(waits):.0f} ms, P95 {p95} ms, worst {waits[-1]} ms (not a call)")
+    if words := [spoken_words(t["text"]) for r in report["results"] for t in r["conversation"] if t["role"] == "assistant"]:
+        print(f"Words per answer: median {statistics.median(words):.0f}, longest {max(words)}")
     if report["stopped"]:
         print(f"STOPPED EARLY: {report['stopped']}")
     return not report["stopped"] and passed == len(report["results"])
@@ -264,6 +296,7 @@ def main(argv: list[str] | None = None, settings: Settings | None = None, http_c
     p.add_argument("--spend", action="store_true", help="really call the paid API")
     p.add_argument("--max-usd", type=float, default=0.10, help="hard limit for this run (default 0.10)")
     p.add_argument("--repeat", type=int, default=1, help="play every scenario N times")
+    p.add_argument("--thinking", action="store_true", help="let the model reason before it answers (slower)")
     p.add_argument("--out", type=Path, default=Path("lab/results"))
     args = p.parse_args(argv)
     settings = settings or Settings()
@@ -282,7 +315,7 @@ def main(argv: list[str] | None = None, settings: Settings | None = None, http_c
     if not settings.llm_api_key.get_secret_value():
         print("LLM_API_KEY is missing from .env.")
         return 2
-    report = asyncio.run(run(settings, args.max_usd, args.repeat, http_client))
+    report = asyncio.run(run(settings, args.max_usd, args.repeat, http_client, args.thinking))
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"llm-trial-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.json"
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")

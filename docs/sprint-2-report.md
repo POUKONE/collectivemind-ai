@@ -27,6 +27,6 @@ sont écrites d'avance** : demande, avis contraire du responsable, puis rappel d
 - Trois garde-fous retirés tour à tour dans une copie : à chaque fois, des tests échouent.
 
 ## Non vérifié, non fait
-- **Le vrai modèle n'a jamais répondu.** On ignore s'il choisit les bons outils, comprend un code dicté ou reste assez rapide.
+- Vrai modèle essayé par écrit seulement, le 31 décembre : 16 scénarios sur 21 au dernier essai, surtout des réponses trop longues. Consentement demandé 6 fois sur 6. Détails : `docs/llm-trial.md`.
 - Aucun appel réel.
 - Aucune réservation ni commande n'est exécutée : le plan s'arrête à « en attente d'approbation » (Sprint 3).
