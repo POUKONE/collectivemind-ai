@@ -13,9 +13,11 @@ from collectivemind.llm.base import LLMProvider
 from collectivemind.llm.factory import build_llm
 from collectivemind.missions.engine import MissionEngine
 from collectivemind.missions.execution import ActingEngine
+from collectivemind.missions.identity import Identity
 from collectivemind.packs.stock import StockPack
 from collectivemind.storage.store import Store
 from collectivemind.tools.registry import build_registry
+from collectivemind.workflows.library import Library
 from collectivemind.voice.session import GREETING, VoiceSession
 
 
@@ -26,7 +28,13 @@ def build_missions(settings: Settings, store: Store) -> MissionEngine:
         return MissionEngine(store.engine, StockPack(), ledger)
     settings.check_write(ledger.url)  # a missing allowlist must stop the start, not the first approval
     tools = build_registry(ledger, settings.check_write)
-    return ActingEngine(store.engine, StockPack(), ledger, tools, settings.max_tool_retries)
+    engine = ActingEngine(store.engine, StockPack(), ledger, tools, settings.max_tool_retries)
+    engine.library = Library(store.engine, engine.pack, tools)
+    engine.identity = engine.library.identity = Identity(
+        store.engine, engine.pack.approver, settings.manager_pin.get_secret_value(),
+        settings.caller_hash_key.get_secret_value(), settings.caller_check == "number_and_pin",
+    )
+    return engine
 
 
 def create_app(settings: Settings | None = None, llm: LLMProvider | None = None) -> FastAPI:
@@ -89,6 +97,10 @@ def create_app(settings: Settings | None = None, llm: LLMProvider | None = None)
             response.say("This test line has reached its daily limit. Please call again tomorrow. Goodbye.")
             response.hangup()
             return twiml(response)
+        if missions.identity:
+            await asyncio.to_thread(
+                missions.identity.recognise, form["CallSid"], form.get("From", ""), form.get("StirVerstat", "")
+            )
         connect = Connect(action=f"{base}/voice/ended")
         connect.conversation_relay(
             url=ws_url,
@@ -96,6 +108,8 @@ def create_app(settings: Settings | None = None, llm: LLMProvider | None = None)
             language="en-US",
             application_reconnect=True,
             partial_prompts=True,
+            dtmf_detection=True,
+            report_input_during_agent_speech="dtmf",  # by default, keys pressed while we speak are lost
         )
         response.append(connect)
         return twiml(response)

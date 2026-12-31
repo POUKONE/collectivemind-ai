@@ -18,7 +18,8 @@ from collectivemind.storage.store import Store
 from collectivemind.tools.registry import build_registry
 
 MANAGER = "stock manager"
-WRITE = {"lab_mode": "lab_write", "write_host_allowlist": "lab-ledger"}
+PIN = "246813"
+WRITE = {"lab_mode": "lab_write", "write_host_allowlist": "lab-ledger", "caller_check": "pin", "manager_pin": PIN}
 
 
 class Shop:

@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from collectivemind.config import WriteForbidden
-from collectivemind.missions.engine import MissionEngine, Review, plan_hash
+from collectivemind.missions.engine import REQUESTER, MissionEngine, Review, delegated, plan_hash
 from collectivemind.missions.model import MissionError, Status
 from collectivemind.storage.models import ActionRow, ApprovalRow, Mission, now
 from collectivemind.tools.registry import ActionRefused, Document, Tool
@@ -30,6 +30,7 @@ class PlanChanged(MissionError):
 
 class ActingEngine(MissionEngine):
     can_execute = True
+    log = log  # simulations use another one
 
     def __init__(
         self, engine, pack, source, tools: dict[str, Tool], retries: int = 2,
@@ -42,7 +43,7 @@ class ActingEngine(MissionEngine):
 
     def decide(self, mission_id: str, role: str, call_sid: str, approved: bool, heard: str) -> Review:
         """`heard` is the hash of the plan that was read to the approver. Approving runs it at once."""
-        if role != self.pack.approver:
+        if role not in (self.pack.approver, REQUESTER):
             raise MissionError(f"only the {self.pack.approver} can decide")
         if approved:
             self._still_true(mission_id, heard)
@@ -50,6 +51,12 @@ class ActingEngine(MissionEngine):
             m = self._get(s, mission_id, {Status.WAIT_APPROVAL})
             if plan_hash(m) != heard:
                 raise PlanChanged("the plan has changed")
+            if role == REQUESTER and not delegated(m):
+                raise MissionError(f"only the {self.pack.approver} can decide")
+            if self.identity and not self.identity.proven(s, call_sid, role):
+                raise MissionError("this caller is not identified")
+            if approved and self.library and not self.library.start(s, m):
+                raise PlanChanged("the procedure behind this plan can no longer be used")
             at = self.clock()
             if approved:
                 for step in m.plan["steps"]:
@@ -75,7 +82,7 @@ class ActingEngine(MissionEngine):
         try:
             claims = self.source.read(contract)
         except Exception as e:
-            log.error("source_failed mission=%s error=%s", mission_id, type(e).__name__)
+            self.log.error("source_failed mission=%s error=%s", mission_id, type(e).__name__)
             raise MissionError("the systems cannot be read right now, so the plan cannot be approved") from None
         if self._add(mission_id, claims).plan_hash != heard:
             raise PlanChanged("the figures have changed since this plan")
@@ -100,7 +107,7 @@ class ActingEngine(MissionEngine):
             try:
                 self.run(mission_id)
             except Exception as e:  # one bad mission must not prevent the service from starting
-                log.error("resume_failed mission=%s error=%s", mission_id, type(e).__name__)
+                self.log.error("resume_failed mission=%s error=%s", mission_id, type(e).__name__)
 
     def run(self, mission_id: str) -> Review:
         """Safe to call again at any point, even twice at once."""
@@ -160,7 +167,7 @@ class ActingEngine(MissionEngine):
             except (ActionRefused, WriteForbidden):
                 raise
             except Exception as e:
-                log.warning("action_uncertain key=%s attempt=%d error=%s", key, attempt + 1, type(e).__name__)
+                self.log.warning("action_uncertain key=%s attempt=%d error=%s", key, attempt + 1, type(e).__name__)
         return None
 
     def _verify(self, mission_id: str) -> Review:
@@ -182,7 +189,7 @@ class ActingEngine(MissionEngine):
                 self._journal(mission_id, key, "FAILED", None, e.code)
                 continue
             except Exception as e:
-                log.error("verification_failed key=%s error=%s", key, type(e).__name__)
+                self.log.error("verification_failed key=%s error=%s", key, type(e).__name__)
                 return self.review(mission_id)  # still VERIFYING: said as such, and tried again later
             if doc:
                 self._journal(mission_id, key, "VERIFIED", doc.ref, None)
@@ -199,12 +206,16 @@ class ActingEngine(MissionEngine):
                     self._move(s, m, Status.COMPLETED)
                 else:
                     self._move(s, m, Status.PARTIAL if total or unsure else Status.FAILED)
+                    if self.library and self.library.follows(s, m):
+                        self.library.doubt(s, m, "run_not_complete")
             return self._review(s, m)
 
     def _approval_valid(self, s: Session, m: Mission) -> bool:
         latest = select(ApprovalRow).where(ApprovalRow.mission_id == m.id).order_by(ApprovalRow.id.desc()).limit(1)
         a = s.scalars(latest).one_or_none()
         if a is None or not a.approved or a.plan_hash != plan_hash(m):
+            return False
+        if self.library and self.library.revoked(s, m):
             return False
         expires = a.expires_at if a.expires_at.tzinfo else a.expires_at.replace(tzinfo=UTC)  # SQLite drops it
         return self.clock() < expires

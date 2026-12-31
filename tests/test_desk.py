@@ -240,6 +240,15 @@ def exchange(ws, claude, words, *script):
     return reply
 
 
+def type_code(ws, claude, code, *script):
+    claude.script = list(script)
+    for digit in code:
+        ws.send_json({"type": "dtmf", "digit": digit})
+    reply = hear(ws)
+    assert claude.script == []
+    return reply
+
+
 def test_three_calls_build_one_plan(phone, query, caplog):
     line, claude = phone
     caplog.set_level("DEBUG", logger="collectivemind")
@@ -298,7 +307,8 @@ def test_a_refused_tool_leaves_the_call_alive(phone, query):
 
 # --- approval by voice --------------------------------------------------------------------------
 
-WRITE = {"lab_mode": "lab_write", "write_host_allowlist": "lab-ledger"}
+PIN = "246813"
+WRITE = {"lab_mode": "lab_write", "write_host_allowlist": "lab-ledger", "caller_check": "pin", "manager_pin": PIN}
 DONE = (
     "In the test system: The reservation of 80 bags at Lab B is recorded and checked. "
     "The test order of 80 bags from the supplier is recorded and checked. 40 bags still missing."
@@ -331,7 +341,8 @@ def test_three_calls_from_request_to_checked_result(acting_phone, query, yes):
 
     line.sid = "CA2"
     with line.dial() as ws:
-        exchange(ws, claude, "My code", ("join_mission", {"code": codes["stock manager"]}), "May I record this?")
+        exchange(ws, claude, "My code", ("join_mission", {"code": codes["stock manager"]}), "Type your code.")
+        type_code(ws, claude, PIN, "May I record this?")
         exchange(ws, claude, "Yes, there are 80", ("record_consent", {"agreed": True}), ("report_fact", {"subject": STOCK_B, "value": 80, "unit": "bags"}), "The system says 120.")
         settle = ("settle_conflict", {"subject": STOCK_B, "value": 80, "evidence": "counted"})
         # The model tries to approve in the same breath: refused, the caller has not heard the plan.

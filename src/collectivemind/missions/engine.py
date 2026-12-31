@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 from sqlalchemy import Engine, func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from collectivemind.missions.model import TRANSITIONS, Claim, Knowledge, MissionError, Status, reconcile
@@ -32,6 +33,7 @@ class Review:
     request: dict = field(default_factory=dict)
     plan_hash: str | None = None  # only while the plan can be approved
     actions: dict[str, str] | None = None  # step id -> status, once execution is over
+    approver: str | None = None  # the role that may approve this plan
 
 
 @dataclass(frozen=True)
@@ -50,8 +52,15 @@ def plan_hash(m: Mission) -> str:
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
 
+def delegated(m: Mission) -> bool:
+    """The approver authorised this kind of plan in advance, within limits, by publishing a procedure."""
+    return bool((m.plan or {}).get("workflow", {}).get("delegated"))
+
+
 class MissionEngine:
     can_execute = False  # planning only: see execution.py
+    identity = None  # who may decide: see identity.py. None in simulations and when nothing can be written
+    library = None  # learned procedures: see workflows/library.py
 
     def __init__(self, engine: Engine, pack, source):
         self.db = engine
@@ -190,6 +199,8 @@ class MissionEngine:
                 )
             )
             self._event(s, m, "conflict_resolved", {"subject": subject, "value": value, "by": decided_by})
+            if self.library and any(not c.human and c.value != value for c in conflict.claims):
+                self.library.doubt(s, m, "system_figure_wrong", {subject})
             return self._review(s, m)
 
     def block(self, mission_id: str, reason: str) -> Review:
@@ -203,6 +214,14 @@ class MissionEngine:
     def review(self, mission_id: str) -> Review:
         with Session(self.db) as s, s.begin():
             return self._review(s, self._get(s, mission_id))
+
+    def note(self, call_sid: str, type: str, data: dict) -> None:
+        """A counter for later measures. Losing one must not disturb the call."""
+        try:
+            with Session(self.db) as s, s.begin():
+                s.add(Event(event_id=str(uuid4()), call_sid=call_sid, type=type, data=data))
+        except SQLAlchemyError as e:
+            log.error("note_failed call_sid=%s error=%s", call_sid, e.__class__.__name__)
 
     # --- internals ------------------------------------------------------------------------------
 
@@ -247,6 +266,9 @@ class MissionEngine:
             blocked = select(Event.data).where(Event.mission_id == m.id, Event.type == "mission_status")
             why = s.scalars(blocked.order_by(Event.id.desc()).limit(1)).one()
             return Review(Status.BLOCKED, [why["reason"]], request=m.contract)
+        if m.status == Status.WAIT_APPROVAL and self.library and self.library.outdated(s, m):
+            m.plan = None
+            self._move(s, m, Status.PLANNING)
         if m.status not in (Status.PLANNING, Status.COLLECTING):
             return self._settled(s, m)
         s.flush()
@@ -255,13 +277,18 @@ class MissionEngine:
         questions = [self.pack.conflict_question(c) for c in known.conflicts]
         disputed = {c.subject for c in known.conflicts}
         questions += [self.pack.missing_fact(x) for x in required if x not in known.facts and x not in disputed]
-        if not questions and not known.human_subjects:
+        if disputed and self.library and self.library.follows(s, m):
+            self.library.doubt(s, m, "contradiction", disputed)
+        learned = self.library.propose(s, m, known) if self.library and not questions else None
+        if learned:
+            questions = learned.questions
+        elif not questions and not known.human_subjects:
             questions = [self.pack.human_check(m.contract, known)]
         if questions:
             self._move(s, m, Status.COLLECTING)
             return Review(Status.COLLECTING, questions, request=m.contract)
         self._move(s, m, Status.PLANNING)
-        plan = self.pack.plan(m.contract, known.facts)
+        plan = learned.plan if learned else self.pack.plan(m.contract, known.facts)
         if not plan["steps"]:
             reason = "No source can supply this request in time."
             self._move(s, m, Status.BLOCKED, reason=reason)
@@ -271,13 +298,14 @@ class MissionEngine:
         self._move(s, m, Status.WAIT_APPROVAL)
         return self._settled(s, m)
 
-    @staticmethod
-    def _settled(s: Session, m: Mission) -> Review:
+    def _settled(self, s: Session, m: Mission) -> Review:
         """A plan exists: waiting, running or finished."""
         rows = s.scalars(select(ActionRow).where(ActionRow.mission_id == m.id)) if m.status in OVER else None
+        waiting = m.status == Status.WAIT_APPROVAL
         return Review(
             Status(m.status), plan=m.plan, request=m.contract,
-            plan_hash=plan_hash(m) if m.status == Status.WAIT_APPROVAL else None,
+            plan_hash=plan_hash(m) if waiting else None,
+            approver=(REQUESTER if delegated(m) else self.pack.approver) if waiting else None,
             actions=None if rows is None else {r.step_id: r.status for r in rows},
         )
 

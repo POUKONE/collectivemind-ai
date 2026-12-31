@@ -6,7 +6,6 @@ Nothing leaves this application. It stands in for a test ERP and is always prese
 """
 
 import argparse
-import json
 from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -74,9 +73,8 @@ class LabLedger(FixtureStock):
             return self._document(row)
 
     def _left(self, s: Session, kind: str, place: str, sku: str) -> int:
-        data = json.loads(self.path.read_text(encoding="utf-8"))
         start = 0
-        if data["request"]["sku"] == sku:
+        if data := self.item(sku):
             if kind == "reservation":
                 start = data["stock"].get(place, 0)
             elif kind == "test_order" and data["supplier"]["id"] == place:

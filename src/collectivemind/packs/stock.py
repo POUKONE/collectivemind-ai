@@ -3,13 +3,15 @@
 import json
 import re
 from pathlib import Path
+from typing import get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from collectivemind.missions.model import Claim, Conflict, Knowledge, MissionError
+from collectivemind.workflows.dsl import ToolUse, Workflow
 
 UNITS = {"bag": "bag", "bags": "bag", "sac": "bag", "sacs": "bag"}
-SOLD_BY = {"SKU-CIM-01": "bag"}
+SOLD_BY = {"SKU-CIM-01": "bag", "SKU-CIM-02": "bag"}
 SITES = ("LAB-A", "LAB-B")
 SUPPLIER = "LAB-F01"
 
@@ -69,8 +71,13 @@ class StockPack:
     domain = "stock"
     roles = ("stock manager",)  # who can be invited, besides the requester
     approver = "stock manager"
-    catalog = {"SKU-CIM-01": "bag of cement"}
+    catalog = {"SKU-CIM-01": "bag of cement", "SKU-CIM-02": "bag of white cement"}
     contract_model = StockContract
+    workflow_tools = {
+        "stock.reserve": ToolUse(place="site", limit="stock"),
+        "purchase.create_test_order": ToolUse(place="supplier", limit="supplier", delay="lead_time"),
+    }
+    first_sources = ("stock",)  # ordering while some stock is ignored would be a mistake
     questions = {
         "sku": "Which item do you need?",
         "quantity": "How many do you need?",
@@ -101,6 +108,15 @@ class StockPack:
         }
 
     @staticmethod
+    def workflow_variables() -> dict[str, str]:
+        fields = StockContract.model_fields.items()
+        return {n: "positive_integer" if int in get_args(f.annotation) else "text" for n, f in fields}
+
+    def fact_names(self) -> set[str]:
+        """The same facts, whatever the item: "stock.LAB-A"."""
+        return {".".join(x.split("/")[:2]) for x in self.required({"sku": "", "unit": ""})}
+
+    @staticmethod
     def may_report(role: str, subject: str) -> bool:
         return role == "stock manager" and subject.startswith("stock/")
 
@@ -115,7 +131,12 @@ class StockPack:
 
     def human_check(self, contract: dict, known: Knowledge) -> str:
         site = max(SITES, key=lambda s: known.facts[self.stock(s, contract["sku"])])
-        return f"Can the stock manager confirm the stock of {contract['sku']} at {site}?"
+        return self.ask_check(self.stock(site, contract["sku"]))
+
+    @staticmethod
+    def ask_check(subject: str) -> str:
+        _, place, sku = subject.split("/", 2)
+        return f"Can the stock manager confirm the stock of {sku} at {place}?"
 
     def conflict_question(self, conflict: Conflict) -> str:
         kind, place, sku = conflict.subject.split("/", 2)
@@ -188,6 +209,34 @@ class StockPack:
         return " ".join([*said, "Nothing is reserved yet."])
 
     @staticmethod
+    def say_workflow(w: Workflow) -> str:
+        """Everything the approver commits to, in spoken words: scope, steps, who decides next time, limits."""
+        scope = []
+        for c in w.conditions:
+            if c.left == "$site":
+                scope.insert(0, f"for {spoken(c.right)}")
+            elif c.left == "$quantity":
+                scope.append(f"when {spoken(c.right.split('.')[2])} has enough")
+            else:
+                scope.append(f"when {spoken(c.left.split('.')[2])} is empty")
+        steps = []
+        for s in w.steps[1:-1]:
+            if s.tool_key == "stock.reserve":
+                steps.append(f"reserve at {spoken(s.input_map['site'])}")
+            else:
+                steps.append("order the rest from the supplier" if steps else "order from the supplier")
+        if w.human_checks:
+            places = " and ".join(spoken(x.split(".")[2]) for x in w.human_checks)
+            who = f"You would still confirm the stock at {places} and approve each time"
+        else:
+            who = "Requesters could then approve it themselves, without you"
+        x = w.limits
+        return (
+            f"The procedure, for any item, {' and '.join(scope)}: {', then '.join(steps)}. "
+            f"{who}, up to {x.max_quantity} units, {x.max_runs_per_day} times a day, for {x.valid_days} days."
+        )
+
+    @staticmethod
     def _step(id: str, tool_key: str, deps: list[str], approval: bool = True, **input) -> dict:
         return {"id": id, "tool_key": tool_key, "deps": deps, "requires_approval": approval, "input": input}
 
@@ -198,12 +247,18 @@ class FixtureStock:
     def __init__(self, path: Path):
         self.path = path
 
-    def read(self, contract: dict) -> list[Claim]:
+    def item(self, sku: str) -> dict | None:
+        """Several items under `items`, or the only one of the request."""
         data = json.loads(self.path.read_text(encoding="utf-8"))
+        if "items" in data:
+            return data["items"].get(sku)
+        return data | {"unit": data["request"]["unit"]} if data["request"]["sku"] == sku else None
+
+    def read(self, contract: dict) -> list[Claim]:
         sku = contract["sku"]
-        if data["request"]["sku"] != sku:
+        if (data := self.item(sku)) is None:
             return []
-        unit = UNITS[data["request"]["unit"]]
+        unit = UNITS[data["unit"]]
         supplier = data["supplier"]
         if supplier["id"] != SUPPLIER:
             raise MissionError("unexpected supplier in fixture")

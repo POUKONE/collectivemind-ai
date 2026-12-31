@@ -134,6 +134,29 @@ Source : note « POC d'architecture hybride » du porteur, 30 décembre. Elle pr
 - Le premier échec arrête les étapes suivantes. Pas d'annulation automatique de ce qui est déjà fait : c'est annoncé.
 - `lab_write` sans hôte autorisé empêche le démarrage. En `dry_run`, le moteur d'exécution n'est pas chargé.
 
+## ADR-17 — Réemploi par délégation limitée — RETENU (accord du porteur, 31 déc.)
+Conception : `docs/g4-design.md`.
+- Le workflow vient de la trace d'une mission réussie. Il est extrait par le code et non par le LLM, contrairement au dossier V2 §12.
+- En publiant, le responsable stock autorise les missions suivantes dans des limites de quantité, de durée et de fréquence. Le
+  demandeur dit oui au plan exact. **Modifie ADR-13 et ADR-16 pour ces seules missions** : pas de contribution humaine, et approbation par le demandeur.
+- Retour au responsable si une vérification humaine a été apprise, s'il manque du stock ou si une limite est dépassée.
+- Suspension automatique après un échec, un doute, une contradiction, ou un chiffre du système démenti dans n'importe quelle mission.
+  Un opérateur peut la lever en ligne de commande ; une révocation est définitive et arrête même une exécution en cours.
+- Le gain se mesure en jouant la même mission avec et sans workflow.
+
+## ADR-18 — Identification par numéro et code — RETENU (accord du porteur, 31 déc.)
+- **Constat :** le code d'invitation du responsable passe par le demandeur. Un demandeur pouvait donc jouer les deux rôles.
+- **Responsable :** téléphone enregistré **et** code secret tapé au clavier, avant toute information, question ou décision. Trois erreurs
+  ferment l'appel à ce rôle. Un numéro se falsifie : il n'autorise jamais seul le responsable.
+- **Demandeur :** téléphone enregistré pour utiliser seul une procédure. Sinon, parcours normal avec le responsable.
+- **Données :** seule une empreinte HMAC des numéros enregistrés est gardée, avec l'accord des personnes. Rien n'est gardé des autres. Le code ne va ni
+  au modèle, ni à la base, ni aux journaux. L'empreinte reste une donnée personnelle, à supprimer sur demande (`--remove`).
+- Un numéro contesté par les opérateurs (`StirVerstat`) est traité comme inconnu. L'absence d'attestation est acceptée : elle est
+  courante hors des États-Unis (à vérifier sur appel réel).
+- `CALLER_CHECK=pin` garde le code mais laisse tout demandeur utiliser une procédure : pour le jury, dont les numéros sont inconnus.
+- Limites : un seul code pour tous les responsables ; un demandeur peut usurper un numéro enregistré, dans les limites publiées ; un
+  code dit à voix haute est masqué s'il est transcrit en chiffres, pas en lettres.
+
 ## Écarts entre documents
 | Sujet | Écart | Résolution |
 |---|---|---|

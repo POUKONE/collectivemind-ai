@@ -103,6 +103,8 @@ class Store:
             call = s.get(Call, call_sid, with_for_update=True)
             if call is None or call.status in TERMINAL:
                 return
+            if turn.role == "user":  # that they spoke, never what they said
+                s.add(Event(event_id=str(uuid4()), call_sid=call_sid, type="heard", data={}))
             s.merge(TurnRow(call_sid=call_sid, position=position, role=turn.role, text=turn.text))
 
     def load_turns(self, call_sid: str) -> list[Turn]:

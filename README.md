@@ -9,7 +9,9 @@ interruptions, silence, resume after a dropped connection), event journal, daily
 swappable LLM provider (scripted stub or Claude). The conversation drives a durable mission engine (synthetic stock data,
 sourced claims, contradictions, computed plan): the model asks through tools, deterministic code decides. A stock
 manager joins the mission from another call with a six-digit code.
-Not implemented yet: a real test ERP, reusable workflows.
+Reusable workflows also work in simulation only: see `python -m collectivemind.workflows.measure`.
+The stock manager is identified by a registered phone (stored as a keyed fingerprint) and a code typed on the keypad.
+Not implemented yet: a real test ERP.
 The voice loop is tested with simulated messages only. The real model has been tried on typed sentences, before approval
 existed ([results](docs/llm-trial.md)).
 

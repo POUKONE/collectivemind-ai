@@ -62,9 +62,16 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 - [ ] P0 A1 de bout en bout au téléphone → L01
 
 ## S4 — 15-19 janv. → G4 : cycle de capitalisation complet
-- [ ] P0 Trace A1 → DSL typée (F11-F13), validation indépendante (F14) → L08
-- [ ] P0 Dry-run sans mutation (F15) → L09
-- [ ] P0 Approbation, version immuable, publication (F16)
+- [x] P0 DSL typée, validation indépendante (F13-F14), calcul du plan → L08, lot 1 de `docs/g4-design.md`
+- [x] P0 Trace d'une mission réussie → DSL (F11-F12) → en simulation, lot 2
+- [x] P0 Dry-run sans mutation (F15) → L09, tout en mémoire
+- [x] P0 Approbation, version immuable, publication, révocation (F16) → en simulation, lot 3
+- [ ] P0 Publication à la voix essayée avec le vrai modèle, par écrit
+- [x] P0 Réemploi en un appel, repli, délégation limitée, suspension (F17) → L10, surplus, pénurie en simulation, lot 4
+- [x] P0 Compteurs et comparaison avec et sans workflow (F18) → en simulation
+- [x] P0 Identification par numéro enregistré et code au clavier (ADR-18) → en simulation
+- [ ] P0 Touches du clavier et numéro reçu vérifiés sur un vrai appel
+- [ ] P0 Choisir `CALLER_CHECK` pour le jury et fournir le code dans les instructions de test
 - [ ] P0 A2 au téléphone, valeurs recalculées, mesure T1/T2 (F17-F18) → L10, surplus, pénurie
 - [ ] P2 Proposition d'amélioration (F19)
 

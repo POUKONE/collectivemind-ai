@@ -6,6 +6,7 @@ Protocol: https://www.twilio.com/docs/voice/conversationrelay/websocket-messages
 import asyncio
 import contextlib
 import logging
+import re
 import time
 
 from fastapi import WebSocket, WebSocketDisconnect
@@ -18,6 +19,7 @@ from collectivemind.storage.store import Store
 
 log = logging.getLogger(__name__)
 
+TYPED = "(The caller typed a code on the keypad.)"
 GREETING = (
     "Hello, this is CollectiveMind, an automated A.I. assistant. This is a test line. "
     "Audio is not recorded, but your words are transcribed to answer you. What do you need?"
@@ -41,6 +43,7 @@ class VoiceSession:
         self.desk: MissionDesk | None = None
         self.silence_seconds = silence_seconds
         self.call_sid = ""
+        self.typed = ""
         self.history: list[Turn] = []
         self.reply: asyncio.Task | None = None
         self.silence: asyncio.Task | None = None
@@ -73,8 +76,11 @@ class VoiceSession:
                 self._watch_silence()  # still speaking: restart the clock
             case "prompt" if msg["voicePrompt"].strip():
                 await self._stop_talking()
-                await self._remember(Turn("user", msg["voicePrompt"]))
+                self.typed = ""
+                await self._remember(Turn("user", self._without_secret(msg["voicePrompt"])))
                 self.reply = asyncio.create_task(self._speak())
+            case "dtmf" if self.desk and self.desk.wants_code:
+                await self._key(msg.get("digit", ""))
             case "interrupt":
                 await self._stop_talking()
                 await self._keep_only_what_was_heard(msg.get("utteranceUntilInterrupt", ""))
@@ -82,6 +88,30 @@ class VoiceSession:
                 self._watch_silence()
             case "error":
                 log.error("relay_error call_sid=%s %s", self.call_sid, msg.get("description"))
+
+    async def _key(self, key: str) -> None:
+        """Digits of the secret code. They never reach the model, the journal or the logs."""
+        self._watch_silence()
+        if key == "*":
+            self.typed = ""
+        elif key.isdigit():
+            self.typed += key
+        if not self.typed or key != "#" and len(self.typed) < len(self.missions.identity.pin):
+            return
+        code, self.typed = self.typed, ""
+        await self._stop_talking()
+        await self._remember(Turn("user", TYPED))
+        self.desk.turn = self._turns()
+        await self._db(self.desk.type_code, code)
+        self.reply = asyncio.create_task(self._speak())
+
+    def _without_secret(self, words: str) -> str:
+        """A caller may say the code instead of typing it."""
+        secret = self.desk and self.desk.wants_code and sum(c.isdigit() for c in words) >= 4
+        return re.sub(r"\d", "*", words) if secret else words
+
+    def _turns(self) -> int:
+        return sum(t.role == "user" for t in self.history)
 
     async def _setup(self, msg: dict) -> None:
         call_sid = msg.get("callSid", "")
@@ -97,6 +127,8 @@ class VoiceSession:
         self.history = await asyncio.to_thread(self.store.load_turns, call_sid)
         resumed = msg.get("connectionType") == "reconnect" or bool(self.history)
         await self._journal("connected", {"resumed": resumed})
+        if resumed:
+            await self._db(self.desk._look)  # is a code still expected?
         if not resumed:
             self._watch_silence(after=GREETING)
         elif self.history and self.history[-1].role == "user":
@@ -106,7 +138,7 @@ class VoiceSession:
 
     async def _speak(self) -> None:
         start, first_ms, reply = time.monotonic(), None, ""
-        self.desk.turn = sum(t.role == "user" for t in self.history)
+        self.desk.turn = self._turns()
         try:
             async for token in self.llm.stream_reply(self.history, self.desk):
                 await self.ws.send_json({"type": "text", "token": token, "last": False})

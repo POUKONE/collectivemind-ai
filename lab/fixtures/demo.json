@@ -1,0 +1,18 @@
+{
+  "fixture_version": 1,
+  "id": "DEMO",
+  "synthetic": true,
+  "comment": "Same figures as A1 and A2, in one stock.",
+  "items": {
+    "SKU-CIM-01": {
+      "unit": "bag",
+      "stock": {"LAB-A": 0, "LAB-B": 120},
+      "supplier": {"id": "LAB-F01", "available": 80, "lead_time_hours": 24}
+    },
+    "SKU-CIM-02": {
+      "unit": "bag",
+      "stock": {"LAB-A": 0, "LAB-B": 100},
+      "supplier": {"id": "LAB-F01", "available": 60, "lead_time_hours": 24}
+    }
+  }
+}

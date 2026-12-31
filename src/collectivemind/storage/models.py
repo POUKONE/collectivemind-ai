@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Identity, Integer, String, Text, func
+from sqlalchemy import JSON, DateTime, ForeignKey, Identity, Integer, String, Text, UniqueConstraint, false, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -22,6 +22,7 @@ class Call(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     # Null until Twilio reports the end of the call.
     duration_seconds: Mapped[int | None] = mapped_column(Integer)
+    known_as: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")  # roles this phone is registered for
 
 
 class Event(Base):
@@ -83,6 +84,7 @@ class Participant(Base):
     mission_id: Mapped[str] = mapped_column(ForeignKey("missions.id", ondelete="CASCADE"), index=True)
     role: Mapped[str] = mapped_column(String(64))
     consent: Mapped[bool] = mapped_column(default=False)
+    verified: Mapped[bool] = mapped_column(default=False, server_default=false())  # typed the secret code
     # Caller turn that last changed something. What follows needs a later turn, so the caller had a chance to object.
     changed_turn: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -157,4 +159,48 @@ class LabDocument(Base):
     place: Mapped[str] = mapped_column(String(64))
     sku: Mapped[str] = mapped_column(String(64))
     quantity: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class WorkflowVersion(Base):
+    """What one mission taught. The definition never changes; only its status does."""
+
+    __tablename__ = "workflow_versions"
+    __table_args__ = (UniqueConstraint("workflow_type", "version"),)
+
+    id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
+    mission_id: Mapped[str] = mapped_column(ForeignKey("missions.id"), unique=True)
+    workflow_type: Mapped[str] = mapped_column(String(32))
+    version: Mapped[int | None] = mapped_column(Integer)  # given when published
+    status: Mapped[str] = mapped_column(String(16))
+    definition: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    content_hash: Mapped[str | None] = mapped_column(String(64))
+    tests: Mapped[list] = mapped_column(JSON)
+    decided_by: Mapped[str | None] = mapped_column(String(64))
+    call_sid: Mapped[str | None] = mapped_column(String(64))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class WorkflowRun(Base):
+    """How the active procedure served one mission, or why it did not."""
+
+    __tablename__ = "workflow_runs"
+
+    mission_id: Mapped[str] = mapped_column(ForeignKey("missions.id"), primary_key=True)
+    version_id: Mapped[int] = mapped_column(ForeignKey("workflow_versions.id"))
+    mode: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str | None] = mapped_column(String(32))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # approved, so it counts for the day
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class KnownCaller(Base):
+    """A registered phone, as a keyed fingerprint. The number itself is never stored."""
+
+    __tablename__ = "known_callers"
+
+    fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
+    role: Mapped[str] = mapped_column(String(64), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
