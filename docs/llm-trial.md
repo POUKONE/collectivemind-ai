@@ -9,12 +9,17 @@ en P95 depuis le PC. Médiane de 28 mots par réponse. Codes toujours donnés ch
 16 scénarios réussis sur 21. Les 5 échecs : 4 réponses au-delà de 50 mots (61 au plus) et une fausse alerte
 (« I can't confirm one has been placed »), corrigée ensuite dans le contrôle.
 
-Défauts vus à la relecture, non corrigés :
+Défauts vus à la relecture :
 - une fois sur 51, l'agent promet de contacter quelqu'un (« I'll ask them to call this number ») alors qu'il ne le peut pas.
   Le contrôle le détecte désormais ;
 - deux fois sur 3, en annonçant le plan au responsable, il oublie la commande de 80 sacs au fournisseur : 80 sacs et 40 manquants
   ne font pas 200 ;
-- il attribue parfois l'approbation au responsable stock, ce que rien ne prévoit.
+- il annonce parfois une approbation par le responsable stock, alors que l'approbation n'existe pas encore (Sprint 3).
+
+Corrigés le même jour, **sans nouvel essai du vrai modèle** :
+- le code rédige la phrase du plan (réservations, commande, manque, « rien n'est approuvé ») ; le modèle doit la dire telle quelle ;
+- consignes : ne jamais promettre de contacter quelqu'un, ni dire qui approuvera ;
+- deux contrôles ajoutés. Rejoués sur l'essai 5, ils retrouvent les deux plans incomplets et l'approbation annoncée à tort.
 
 ## Essai 4 : réponses courtes — non validé
 18 scénarios réussis sur 21, 0,0190 $, réponse à 1,23 s en médiane et 1,86 s en P95 depuis le PC.

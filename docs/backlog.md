@@ -40,7 +40,8 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 - [x] P1 L'agent ne propose que ce que ses outils permettent ; références dites en mots naturels
 - [x] P1 Réponses plus courtes au téléphone ; article inconnu mieux expliqué
 - [x] P0 Consentement toujours demandé en premier → imposé par le code, 6/6 avec le vrai modèle
-- [ ] P0 Annoncer le plan complet, fournisseur compris, et ne jamais promettre de contacter quelqu'un
+- [x] P0 Annoncer le plan complet : phrase rédigée par le code → en simulation, à confirmer avec le vrai modèle
+- [x] P0 Ne promettre ni contact ni approbateur → consigne et contrôle, à confirmer avec le vrai modèle
 - [x] P0 Machine d'état durable et plan DAG (F07) → transitions interdites refusées
 - [x] P0 `stock.read` sur données fictives ; contributions avec consentement (F05)
 - [x] P0 `participant.request_input` : le responsable rejoint la mission par code (ADR-04) → en simulation
@@ -51,6 +52,7 @@ Chaque ligne se termine par son test d'acceptation. `[x]` = fait et vérifié.
 ## S3 — 10-14 janv. → G3 : A1 réel, écrit et relu
 - [ ] P0 Connecteur du système métier de test (ADR-07)
 - [ ] P0 Registre d'outils, contrat `dry_run/execute/verify`, reçus
+- [ ] P0 **Porteur** : qui approuve le plan ? La passation cite un « responsable stock/approbateur »
 - [ ] P0 Approbation liée au hash du plan, expiration (F08) → L05
 - [ ] P0 Idempotence et réconciliation après timeout (F09) → L06, L07
 - [ ] P0 A1 de bout en bout au téléphone → L01

@@ -136,6 +136,27 @@ class StockPack:
         return {"steps": steps, "requested": need, "shortfall": left, "supplier_on_time": on_time}
 
     @staticmethod
+    def say_plan(contract: dict, plan: dict) -> str:
+        """The whole plan in spoken words, so that the model has no step or shortfall to forget."""
+        unit = contract["unit"]
+
+        def count(n: int) -> str:
+            return f"{n} {unit}" + ("s" if n > 1 else "")
+
+        parts = []
+        for step in plan["steps"]:
+            what = step["input"]
+            if step["tool_key"] == "stock.reserve":
+                parts.append(f"reserve {count(what['quantity'])} at {what['site'].replace('-', ' ').title()}")
+            elif step["tool_key"] == "purchase.create_test_order":
+                parts.append(f"order {count(what['quantity'])} from the supplier")
+        said = [f"The proposal is to {' and '.join(parts)}." if parts else "No stock can be proposed."]
+        if left := plan["shortfall"]:
+            late = "" if plan["supplier_on_time"] else ", and the supplier cannot deliver in time"
+            said.append(f"{count(left)} would still be missing{late}.")
+        return " ".join([*said, "Nothing is approved, reserved or ordered yet."])
+
+    @staticmethod
     def _step(id: str, tool_key: str, deps: list[str], approval: bool = True, **input) -> dict:
         return {"id": id, "tool_key": tool_key, "deps": deps, "requires_approval": approval, "input": input}
 

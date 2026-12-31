@@ -9,7 +9,7 @@ import anthropic
 import httpx2
 import pytest
 from test_llm import sse
-from test_missions import FIXTURES, quantities
+from test_missions import FIXTURES
 from test_voice import Line, eventually, hear, say
 
 from collectivemind.llm.claude import ClaudeLLM
@@ -18,6 +18,10 @@ from collectivemind.missions.engine import MissionEngine
 from collectivemind.packs.stock import FixtureStock, StockPack
 from collectivemind.storage.store import Store
 
+PLAN = (
+    "The proposal is to reserve 80 bags at Lab B and order 80 bags from the supplier. 40 bags would still be missing. "
+    "Nothing is approved, reserved or ordered yet."
+)
 FULL = {"sku": "SKU-CIM-01", "quantity": 200, "unit": "bags", "site": "LAB-A", "deadline_hours": 24}
 STOCK_B = "stock/LAB-B/SKU-CIM-01"
 
@@ -152,7 +156,7 @@ def test_model_cannot_settle_a_contradiction_alone(waiting):
     settle = {"subject": STOCK_B, "value": 80, "evidence": "counted on the shelf"}
     m.refused("settle_conflict", "not answered", **settle)
     m.speaks().refused("settle_conflict", "not given by any source", **settle | {"value": 100})
-    assert quantities(m.ok("settle_conflict", **settle)["plan"]) == (80, 80, 40)
+    assert m.ok("settle_conflict", **settle)["plan_to_say"] == PLAN
 
 
 def test_storage_failure_is_reported_not_hidden(office, monkeypatch, caplog):
@@ -252,15 +256,14 @@ def test_three_calls_build_one_plan(phone, query, caplog):
         spoken = " ".join(codes["stock manager"])
         exchange(ws, claude, f"My code is {spoken}", ("join_mission", {"code": spoken}), "May I record this under your role?")
         exchange(ws, claude, "Yes, there are 80", ("record_consent", {"agreed": True}), ("report_fact", {"subject": STOCK_B, "value": 80, "unit": "bags"}), "The system says 120. Can you check?")
-        assert claude.last_result()["plan"] is None
+        assert claude.last_result()["plan_to_say"] is None
         exchange(ws, claude, "I counted, 80", ("settle_conflict", {"subject": STOCK_B, "value": 80, "evidence": "counted on site"}), "Thank you.")
     line.post("/voice/status", CallStatus="completed", CallDuration="60")
 
     line.sid = "CA3"
     with line.dial() as ws:  # 3. the site manager calls back
         exchange(ws, claude, "I am back", ("join_mission", {"code": codes["requester"]}), "Here is the proposal.")
-        plan = claude.last_result()["plan"]
-        assert quantities(plan) == (80, 80, 40)
+        assert claude.last_result()["plan_to_say"] == PLAN
     line.post("/voice/status", CallStatus="completed", CallDuration="20")
 
     assert query("SELECT status FROM missions") == [("WAIT_APPROVAL",)]

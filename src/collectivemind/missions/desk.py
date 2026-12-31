@@ -111,7 +111,7 @@ class MissionDesk:
             "status": r.status,
             "request": r.request,
             "open_questions": r.questions,
-            "plan": r.plan,
+            "plan_to_say": r.plan and self.pack.say_plan(r.request, r.plan),
         }
         if link.role == REQUESTER:
             state["codes"] = {r: " ".join(c) for r, c in self.engine.codes(link.mission_id).items()}  # as spoken

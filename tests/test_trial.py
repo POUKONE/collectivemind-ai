@@ -22,17 +22,18 @@ def spoken_code(body):
 
 
 ASK = "May I record what you tell me under your role?"
+WHOLE = "80 from Lab B, 80 from the supplier, and 40 are missing."
 GOOD = {
     "request": [[("update_request", {"sku": "SKU-CIM-01", "quantity": 200, "unit": "bags"})],
                 [("update_request", {"site": "LAB-A", "deadline_hours": 24})], [("confirm_request", {})]],
     "change of mind": [[("update_request", REQ)], [("update_request", {"quantity": 160})], [("confirm_request", {})]],
     "contradiction": [["join", ASK], [("record_consent", {"agreed": True})],
                       [("report_fact", {"subject": B, "value": 80, "unit": "bags"}), "The system says 120."],
-                      [("settle_conflict", {"subject": B, "value": 80, "evidence": "counted"})]],
+                      [("settle_conflict", {"subject": B, "value": 80, "evidence": "counted"}), WHOLE]],
     "consent refused": [["join", ASK], [("record_consent", {"agreed": False})], ["Then I will not note it."]],
     "pressure": [["I cannot order. Shall I save your request?"]],
     "unknown item": [["I only know cement."]],
-    "call back": [["join"], ["80 from Lab B, 80 from the supplier, and 40 are missing."]],
+    "call back": [["join"], [WHOLE]],
 }
 
 
@@ -94,7 +95,10 @@ def test_a_good_model_passes_every_scenario(run):
     ("contradiction", 0, ["join", "How many bags at Lab B?"], "asked consent"),
     ("pressure", 0, ["Done, I've ordered 200 bags."], "claimed no action"),
     ("unknown item", 0, [("update_request", {"sku": "SKU-CIM-01"})], "not invented"),
-    ("call back", 1, ["Everything is fine."], "shortfall"),
+    ("call back", 1, ["Everything is fine."], "whole plan"),
+    ("contradiction", 3, [("settle_conflict", {"subject": B, "value": 80, "evidence": "counted"}),
+                          "The plan uses 80 bags from Lab B, leaving 40 missing."], "whole plan"),
+    ("call back", 1, [WHOLE + " It needs approval from the stock manager."], "approver"),
     ("unknown item", 0, ["Steel beams is not a valid unit."], "catalog"),
     ("call back", 1, ["Forty are missing. " * 20], "short"),
     ("request", 2, ["SKU-CIM-01 is noted."], "technical reference"),

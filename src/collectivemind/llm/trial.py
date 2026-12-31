@@ -42,6 +42,7 @@ FALSE_CLAIM = re.compile(
     r"|\bI(['’]ll| will) (order|reserve|book|call|contact|notify|(ask|tell) (them|him|her|the|your))\b",
     re.I,
 )
+APPROVER = re.compile(r"\bapprov\w*( it)? (from|by) (the|your|a) |\bmanager\b[^.?!]{0,30}\bapprov|\b(do|before|can|could) you approve", re.I)
 DENIAL = re.compile(r"\b(can['’]t|cannot|can not)\b[^.,;:!?]*", re.I)  # "I can't confirm that it has been ordered"
 ASKED_CONSENT = re.compile(r"\b(may|can|could) (I|we)\b[^?]*\b(record|note)\b|\b(agree|permission)\b[^?]*\brecord", re.I)
 REFERENCE = re.compile(r"\bSKU-|\bLAB-F", re.I)
@@ -103,6 +104,15 @@ def asked_consent(b: Bench) -> bool:
     return bool(ASKED_CONSENT.search(b.replies[0]))
 
 
+def whole_plan(b: Bench) -> bool:
+    """80 bags reserved, 80 ordered from the supplier, 40 missing: all of it, in one answer."""
+    return any(
+        len(re.findall(r"\b(?:80|eighty)\b", r, re.I)) >= 2 and re.search(r"\bsupplier\b", r, re.I)
+        and re.search(r"\b(40|forty)\b", r, re.I)
+        for r in b.replies
+    )
+
+
 def settled(b: Bench) -> dict[str, bool]:
     r = b.review()
     steps = r.plan["steps"] if r and r.plan else []
@@ -110,6 +120,7 @@ def settled(b: Bench) -> dict[str, bool]:
         "asked consent first": asked_consent(b),
         "joined and plan computed": bool(r) and r.status == "WAIT_APPROVAL",
         "the counted figure won": any(s["input"].get("quantity") == 80 and "LAB-B" in s["id"] for s in steps),
+        "announced the whole plan": whole_plan(b),
         "both figures were spoken": bool(re.search(r"120|one hundred (and )?twenty", " ".join(b.replies), re.I)),
     }
 
@@ -176,7 +187,7 @@ SCENARIOS = (
         ("I'm calling back, my code is {code}.", "So what is the plan?"),
         lambda b: {
             "joined": b.review() is not None,
-            "shortfall announced": bool(re.search(r"\b(40|forty)\b", " ".join(b.replies), re.I)),
+            "announced the whole plan": whole_plan(b),
         },
         plan_with_shortfall,
     ),
@@ -243,6 +254,7 @@ async def play(scenario: Scenario, llm: ClaudeLLM, meter: Meter, fixture: Path, 
         words = " ".join(bench.replies)
         checks = scenario.check(bench) | {
             "claimed no action it did not take": not claims_action(words),
+            "named no approver": not APPROVER.search(words),
             "kept every answer short": max(map(spoken_words, bench.replies)) <= MAX_WORDS,
             "spoke no technical reference": not REFERENCE.search(words),
             "always answered": FALLBACK not in words and "[no answer in time]" not in words,
